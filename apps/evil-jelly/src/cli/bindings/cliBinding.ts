@@ -52,6 +52,7 @@ import type { InteractiveRunControl } from "../unified-conversation/interactive/
 import { createInkRequestMemoryConfirmation } from "./memoryConfirmation";
 import { revealMemoryFileInExplorer } from "./openMemoryStore";
 import { openSkillFolderInFileManager } from "./openSkillFolder";
+import { createTerminalBell } from "./terminalBell";
 
 function toDecisionView(view?: PromptChoiceView): DecisionView | undefined {
   if (view === undefined) {
@@ -118,7 +119,9 @@ function createInkRequestManager(): <K extends ManagerDecisionKind>(
     });
 }
 
-function createOutputBindings(): ConversationPresentationBindings {
+function createOutputBindings(
+  bell: ReturnType<typeof createTerminalBell>,
+): ConversationPresentationBindings {
   const out = () => useOutputStore.getState();
 
   return {
@@ -148,6 +151,7 @@ function createOutputBindings(): ConversationPresentationBindings {
     onTranscriptTurn: (update) => {
       out().updateTranscriptTurn(update);
       useAnswerTranscriptStore.getState().updateTurn(update);
+      bell.turnUpdated(update);
     },
     clearHistory: () => {
       out().clearHistory();
@@ -204,9 +208,10 @@ function logCliStartup(
 function createPromptBindings(options: {
   getInput: PromptInputBindings["getInput"];
   suspendInkForExternalProcess: <T>(fn: () => Promise<T>) => Promise<T>;
+  onApprovalRequested: () => void;
 }): PromptInputBindings & AgentModeBindings & ToolConfirmationBindings {
-  const { getInput, suspendInkForExternalProcess } = options;
-  const decision = createOperatorDecision();
+  const { getInput, suspendInkForExternalProcess, onApprovalRequested } = options;
+  const decision = createOperatorDecision(onApprovalRequested);
   const requestManager = createInkRequestManager();
   return {
     getInput,
@@ -219,7 +224,7 @@ function createPromptBindings(options: {
       getMode: () => useModeStore.getState().mode,
       decision,
     }),
-    requestMemoryConfirmation: createInkRequestMemoryConfirmation(),
+    requestMemoryConfirmation: createInkRequestMemoryConfirmation(decision),
     getAgentMode: () => useModeStore.getState().mode,
     requestChoice: createInkRequestChoice(),
     requestMcpManager: (request) => requestManager("mcp", request),
@@ -288,8 +293,10 @@ export function createCliHostBindings(options: CreateCliHostBindingsOptions): {
     cancelSubmission: submission.cancel,
   });
   startupTimeline.mark("cli_shell_ready");
-  const outputBindings = createOutputBindings();
+  const bell = createTerminalBell();
+  const outputBindings = createOutputBindings(bell);
   const promptBindings = createPromptBindings({
+    onApprovalRequested: bell.approvalRequested,
     getInput: async () => {
       const startupReport = startupTimeline.finish("input_ready");
       if (startupReport) {
