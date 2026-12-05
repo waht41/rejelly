@@ -11,6 +11,10 @@
 import path from "node:path";
 import { type ToolDefinition, toolContent } from "@rejelly/core";
 import { z } from "zod";
+import {
+  type RasterImageMediaType,
+  readImageDimensions,
+} from "../../../shared/foundation/media/imageDimensions";
 import { getWorkspaceFiles } from "../../../shared/fs-policy/workspace-files";
 import { resolveFileToolPath } from "../file-access/resolveFileToolPath";
 import { fuzzySearchFiles } from "./FuzzySearchService";
@@ -22,7 +26,7 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_SVG_TEXT_BYTES = 256 * 1024;
 
 /** Supported raster formats and their MIME types (lower-cased extension, no dot). */
-const IMAGE_MIME_BY_EXT: Record<string, string> = {
+const IMAGE_MIME_BY_EXT: Partial<Record<string, RasterImageMediaType>> = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -158,6 +162,13 @@ export const ViewImageTool: ToolDefinition<typeof viewImageParameters> = {
       }
 
       const bytes = await policy.readResolvedBinary(resolved);
+      if (!readImageDimensions(bytes, mime)) {
+        return (
+          `Image ${resolved.displayPath} is not a valid ${mime} file: ` +
+          "its header does not match the format or its dimensions cannot be read. " +
+          "Regenerate the image and try again."
+        );
+      }
       const dataUrl = `data:${mime};base64,${bytes.toString("base64")}`;
       return toolContent([{ type: "image", image: { url: dataUrl } }]);
     } catch (e: unknown) {

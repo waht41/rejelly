@@ -88,12 +88,18 @@ function webpDimensions(bytes: Uint8Array): ImageDimensions | undefined {
   return undefined;
 }
 
+export type RasterImageMediaType = "image/png" | "image/gif" | "image/jpeg" | "image/webp";
+
 /**
- * Read intrinsic dimensions from the headers of raster formats Evil accepts. Invalid, truncated,
- * or unsupported bytes return undefined so callers can retain their conservative fallback.
+ * Read intrinsic dimensions from a raster header, optionally requiring a specific format.
+ * This is a header check, not a full image decode.
  */
-export function readImageDimensions(bytes: Uint8Array): ImageDimensions | undefined {
+export function readImageDimensions(
+  bytes: Uint8Array,
+  expectedMediaType?: RasterImageMediaType,
+): ImageDimensions | undefined {
   if (
+    (expectedMediaType === undefined || expectedMediaType === "image/png") &&
     bytes.length >= 24 &&
     bytes[0] === 0x89 &&
     ascii(bytes, 1, 3) === "PNG" &&
@@ -105,11 +111,22 @@ export function readImageDimensions(bytes: Uint8Array): ImageDimensions | undefi
   ) {
     return valid(u32be(bytes, 16), u32be(bytes, 20));
   }
-  if (bytes.length >= 10 && (ascii(bytes, 0, 6) === "GIF87a" || ascii(bytes, 0, 6) === "GIF89a")) {
+  if (
+    (expectedMediaType === undefined || expectedMediaType === "image/gif") &&
+    bytes.length >= 10 &&
+    (ascii(bytes, 0, 6) === "GIF87a" || ascii(bytes, 0, 6) === "GIF89a")
+  ) {
     return valid(u16le(bytes, 6), u16le(bytes, 8));
   }
-  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+  if (
+    (expectedMediaType === undefined || expectedMediaType === "image/jpeg") &&
+    bytes.length >= 4 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8
+  ) {
     return jpegDimensions(bytes);
   }
-  return webpDimensions(bytes);
+  return expectedMediaType === undefined || expectedMediaType === "image/webp"
+    ? webpDimensions(bytes)
+    : undefined;
 }
