@@ -207,14 +207,27 @@ function logCliStartup(
 
 function createPromptBindings(options: {
   getInput: PromptInputBindings["getInput"];
+  getNextEvent: NonNullable<PromptInputBindings["getNextEvent"]>;
+  enqueueWakeup: NonNullable<PromptInputBindings["enqueueWakeup"]>;
+  clearPendingWakeups: NonNullable<PromptInputBindings["clearPendingWakeups"]>;
   suspendInkForExternalProcess: <T>(fn: () => Promise<T>) => Promise<T>;
   onApprovalRequested: () => void;
 }): PromptInputBindings & AgentModeBindings & ToolConfirmationBindings {
-  const { getInput, suspendInkForExternalProcess, onApprovalRequested } = options;
+  const {
+    getInput,
+    getNextEvent,
+    enqueueWakeup,
+    clearPendingWakeups,
+    suspendInkForExternalProcess,
+    onApprovalRequested,
+  } = options;
   const decision = createOperatorDecision(onApprovalRequested);
   const requestManager = createInkRequestManager();
   return {
     getInput,
+    getNextEvent,
+    enqueueWakeup,
+    clearPendingWakeups,
     restoreWithdrawnInput: (input) => {
       useOutputStore.getState().setPreparingInput(null);
       useComposerSession.getState().seedDraft(input);
@@ -295,15 +308,24 @@ export function createCliHostBindings(options: CreateCliHostBindingsOptions): {
   startupTimeline.mark("cli_shell_ready");
   const bell = createTerminalBell();
   const outputBindings = createOutputBindings(bell);
+  const reportInputReady = () => {
+    const startupReport = startupTimeline.finish("input_ready");
+    if (startupReport) {
+      outputBindings.logSystemEvent(formatStartupTimelineSummary(startupReport));
+    }
+  };
   const promptBindings = createPromptBindings({
     onApprovalRequested: bell.approvalRequested,
     getInput: async () => {
-      const startupReport = startupTimeline.finish("input_ready");
-      if (startupReport) {
-        outputBindings.logSystemEvent(formatStartupTimelineSummary(startupReport));
-      }
+      reportInputReady();
       return submission.getInput();
     },
+    getNextEvent: async () => {
+      reportInputReady();
+      return submission.getNextEvent();
+    },
+    enqueueWakeup: submission.enqueueWakeup,
+    clearPendingWakeups: submission.clearPendingWakeups,
     suspendInkForExternalProcess: lifecycle.suspendForExternalProcess,
   });
   const showBanner = () => showSessionBanner(version);

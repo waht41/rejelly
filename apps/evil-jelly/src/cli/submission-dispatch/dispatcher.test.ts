@@ -233,4 +233,86 @@ describe("submission dispatcher", () => {
       await expect(fs.access(imagePath)).rejects.toMatchObject({ code: "ENOENT" });
     });
   });
+
+  it("wakes an idle getNextEvent immediately on scheduled wakeup", async () => {
+    const { ports } = createPorts();
+    const dispatcher = createSubmissionDispatcher(ports);
+    const pending = dispatcher.getNextEvent();
+
+    const wakeup = {
+      kind: "scheduled_wakeup" as const,
+      scheduleId: "sch_1234abcd",
+      label: "Check training",
+      triggerKind: "after" as const,
+      prompt: "Read train.log",
+      runNumber: 1,
+      maxRuns: 1,
+      final: true,
+      firedAtIso: "2026-12-06T20:00:00+08:00",
+    };
+    dispatcher.enqueueWakeup(wakeup);
+
+    await expect(pending).resolves.toEqual(wakeup);
+  });
+
+  it("prioritizes user input over queued wakeups and coalesces repeated fires for the same schedule", async () => {
+    const { ports } = createPorts();
+    const dispatcher = createSubmissionDispatcher(ports);
+
+    dispatcher.enqueueWakeup({
+      kind: "scheduled_wakeup",
+      scheduleId: "sch_1111aaaa",
+      label: "Poll",
+      triggerKind: "cron",
+      prompt: "Check 1",
+      runNumber: 1,
+      maxRuns: 5,
+      final: false,
+      firedAtIso: "2026-12-06T20:00:00+08:00",
+    });
+    dispatcher.enqueueWakeup({
+      kind: "scheduled_wakeup",
+      scheduleId: "sch_1111aaaa",
+      label: "Poll",
+      triggerKind: "cron",
+      prompt: "Check 1",
+      runNumber: 2,
+      maxRuns: 5,
+      final: false,
+      firedAtIso: "2026-12-06T20:05:00+08:00",
+    });
+    dispatcher.submit(textPromptInput("user priority"));
+
+    const first = await dispatcher.getNextEvent();
+    expect(first).toEqual({ kind: "user_input", input: textPromptInput("user priority") });
+
+    const second = await dispatcher.getNextEvent();
+    expect(second).toMatchObject({
+      kind: "scheduled_wakeup",
+      scheduleId: "sch_1111aaaa",
+      runNumber: 2,
+    });
+  });
+
+  it("clears pending wakeups cleanly across session boundaries", async () => {
+    const { ports } = createPorts();
+    const dispatcher = createSubmissionDispatcher(ports);
+
+    dispatcher.enqueueWakeup({
+      kind: "scheduled_wakeup",
+      scheduleId: "sch_9999ffff",
+      label: "Old session",
+      triggerKind: "after",
+      prompt: "Stale",
+      runNumber: 1,
+      maxRuns: 1,
+      final: true,
+      firedAtIso: "2026-12-06T20:00:00+08:00",
+    });
+    dispatcher.clearPendingWakeups();
+
+    const pending = dispatcher.getNextEvent();
+    dispatcher.submit(textPromptInput("fresh"));
+    await expect(pending).resolves.toEqual({ kind: "user_input", input: textPromptInput("fresh") });
+  });
 });

@@ -2,6 +2,7 @@ import type { AgentSnapshot, ModelAdapter } from "@rejelly/core";
 import type { McpDesiredServer } from "../../../domains/mcp/contracts";
 import { createSessionMemoryRuntime } from "../../../domains/memory/runtime/sessionMemoryRuntime";
 import { createPersistentMemoryService } from "../../../domains/memory/service/persistentMemoryServiceImpl";
+import { createSessionScheduleRuntime } from "../../../domains/schedule/runtime";
 import { generateSessionId, resumeSession } from "../../../domains/session/repository/sessionStore";
 import { qualifiedSkillName } from "../../../domains/skills/definition/skillDefinition";
 import { getWorkspaceRoot } from "../../../shared/fs-policy/workspace-context";
@@ -135,6 +136,11 @@ export async function runInteractiveLoop(params: RunInteractiveLoopParams): Prom
       const memoryRuntime = await createSessionMemoryRuntime(
         createPersistentMemoryService({ workspaceRoot }),
       );
+      const scheduleRuntime = createSessionScheduleRuntime({
+        onFire: (event) => {
+          bindings.enqueueWakeup?.(event);
+        },
+      });
       startupTimeline.mark("memory_ready");
       for (const diagnostic of memoryRuntime.diagnostics) {
         bindings.logSystemEvent(`Memory warning: ${diagnostic}\n`);
@@ -143,35 +149,41 @@ export async function runInteractiveLoop(params: RunInteractiveLoopParams): Prom
         startupTimeline.mark("runtime_ready");
         startupRuntimePending = false;
       }
-      await runEvilJellyHost(bindings, {
-        runControl,
-        model,
-        enableReview,
-        snapshot: state.snapshot,
-        sessionId: isolateSessionState ? undefined : state.sessionId,
-        sessionStartMode: state.sessionStartMode,
-        seedContext: state.resumeSeed?.activeContext,
-        seedBudget: state.resumeSeed?.budget,
-        seedContextTokenAnchor:
-          state.resumeSeed?.contextTokenAnchor &&
-          state.resumeSeed.contextTokenAnchor.modelId === model.id &&
-          (!state.resumeSeed.contextTokenAnchor.provider ||
-            state.resumeSeed.contextTokenAnchor.provider === model.provider)
-            ? state.resumeSeed.contextTokenAnchor
-            : undefined,
-        seedMcpState: state.resumeSeed?.mcp,
-        seedRecovery: state.resumeSeed?.recovery,
-        mcpProviders: mcp.providers,
-        mcpBindingFactory: mcp.bindingFactory,
-        mcpSessionControl: mcp.sessionControl,
-        resolveMcpUserInput: mcp.resolveUserInput,
-        skillSnapshot: skillRuntime.snapshot,
-        diagnoseSkills: buildConfiguredSkillRuntimeSnapshot,
-        memoryRuntime,
-        mockSourceTraceId,
-        isolateSessionState,
-        session,
-      });
+      try {
+        await runEvilJellyHost(bindings, {
+          runControl,
+          model,
+          enableReview,
+          snapshot: state.snapshot,
+          sessionId: isolateSessionState ? undefined : state.sessionId,
+          sessionStartMode: state.sessionStartMode,
+          seedContext: state.resumeSeed?.activeContext,
+          seedBudget: state.resumeSeed?.budget,
+          seedContextTokenAnchor:
+            state.resumeSeed?.contextTokenAnchor &&
+            state.resumeSeed.contextTokenAnchor.modelId === model.id &&
+            (!state.resumeSeed.contextTokenAnchor.provider ||
+              state.resumeSeed.contextTokenAnchor.provider === model.provider)
+              ? state.resumeSeed.contextTokenAnchor
+              : undefined,
+          seedMcpState: state.resumeSeed?.mcp,
+          seedRecovery: state.resumeSeed?.recovery,
+          mcpProviders: mcp.providers,
+          mcpBindingFactory: mcp.bindingFactory,
+          mcpSessionControl: mcp.sessionControl,
+          resolveMcpUserInput: mcp.resolveUserInput,
+          skillSnapshot: skillRuntime.snapshot,
+          diagnoseSkills: buildConfiguredSkillRuntimeSnapshot,
+          memoryRuntime,
+          scheduleRuntime,
+          mockSourceTraceId,
+          isolateSessionState,
+          session,
+        });
+      } finally {
+        scheduleRuntime.dispose();
+        bindings.clearPendingWakeups?.();
+      }
 
       const intent = runControl.loop.take();
       switch (intent.type) {

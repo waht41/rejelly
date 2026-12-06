@@ -33,6 +33,11 @@ import {
   MEMORY_RUNTIME_PROVIDER_KEY,
   type SessionMemoryRuntime,
 } from "../../domains/memory/runtime/sessionMemoryRuntime";
+import { equipScheduleKit } from "../../domains/schedule/agent/scheduleTools";
+import {
+  SCHEDULE_RUNTIME_PROVIDER_KEY,
+  type SessionScheduleRuntime,
+} from "../../domains/schedule/runtime";
 import { materializeMessageHistory } from "../../domains/session/repository/sessionMessageMaterializer";
 import { equipSkillKit } from "../../domains/skills/agent/equipSkillKit";
 import { equipWebResearchKit } from "../../domains/web/kit";
@@ -99,6 +104,9 @@ async function useUnifiedTools(props: ConversationAgentProps): Promise<void> {
   const memoryRuntime = expectResource<SessionMemoryRuntime>(MEMORY_RUNTIME_PROVIDER_KEY, {
     optional: true,
   });
+  const scheduleRuntime = expectResource<SessionScheduleRuntime>(SCHEDULE_RUNTIME_PROVIDER_KEY, {
+    optional: true,
+  });
   const writeObservation = { recordAppliedDiff: recordAppliedToolDiff };
   const editTool = augmentTool(createEditFileTool(confirmTool, writeObservation), [
     evilJellyToolLoggerMiddleware,
@@ -130,6 +138,10 @@ async function useUnifiedTools(props: ConversationAgentProps): Promise<void> {
     });
   }
 
+  if (scheduleRuntime) {
+    equipScheduleKit({ runtime: scheduleRuntime });
+  }
+
   equipTool(editTool);
   equipTool(createTool);
   equipTool(deleteTool);
@@ -156,6 +168,9 @@ async function useUnifiedPrompts(props: ConversationAgentProps): Promise<void> {
   const memoryRuntime = expectResource<SessionMemoryRuntime>(MEMORY_RUNTIME_PROVIDER_KEY, {
     optional: true,
   });
+  const scheduleRuntime = expectResource<SessionScheduleRuntime>(SCHEDULE_RUNTIME_PROVIDER_KEY, {
+    optional: true,
+  });
   const [artifacts] = equipMemory<Record<string, string>>(UNIFIED_TOOL_ARTIFACTS_KEY, {});
   const artifactSummary = formatArtifactSummaryForInstruction(artifacts);
   const workspaceRuleBlock = await buildWorkspaceRuleInstructionBlock();
@@ -167,6 +182,7 @@ async function useUnifiedPrompts(props: ConversationAgentProps): Promise<void> {
       scratchDir,
       artifactSummary,
       useTerminalUserReplyRule: shouldUseTerminalUserReplyRule(props.replySurface),
+      scheduleEnabled: Boolean(scheduleRuntime),
     }),
   );
   if (memoryRuntime?.epoch.instruction) {

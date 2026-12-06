@@ -8,6 +8,10 @@ import {
   MEMORY_RUNTIME_PROVIDER_KEY,
   type SessionMemoryRuntime,
 } from "../../../domains/memory/runtime/sessionMemoryRuntime";
+import {
+  SCHEDULE_RUNTIME_PROVIDER_KEY,
+  type SessionScheduleRuntime,
+} from "../../../domains/schedule/runtime";
 import { LazySessionRecorder } from "../../../domains/session/recorder/lazySessionRecorder";
 import { observeSessionRecorder } from "../../../domains/session/recorder/sessionObservationRecorder";
 import {
@@ -79,6 +83,8 @@ export interface RunEvilJellyHostOptions {
   diagnoseSkills?: MainCliAgentProps["diagnoseSkills"];
   /** Session-scoped persistent-memory runtime; rebuilt at each logical session boundary. */
   memoryRuntime?: SessionMemoryRuntime;
+  /** Session-scoped schedule runtime; disposed at each logical session boundary. */
+  scheduleRuntime?: SessionScheduleRuntime;
   /**
    * Source trace id when this run replays a mock model (--mock). Tagged onto trace
    * attributes so devtool can tell mock replays (no real LLM calls, zero tokens) apart.
@@ -209,6 +215,9 @@ export async function runEvilJellyHost(
     ...(options.mcpProviders ?? {}),
     ...(options.skillSnapshot ? { [SKILL_RUNTIME_PROVIDER_KEY]: options.skillSnapshot } : {}),
     ...(options.memoryRuntime ? { [MEMORY_RUNTIME_PROVIDER_KEY]: options.memoryRuntime } : {}),
+    ...(options.scheduleRuntime
+      ? { [SCHEDULE_RUNTIME_PROVIDER_KEY]: options.scheduleRuntime }
+      : {}),
   };
   // One traceId per run segment. A logical session may span several of these across resumes;
   // session.id (below) is what groups them in devtool.

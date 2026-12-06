@@ -33,6 +33,7 @@ describe("filterSlashCommands", () => {
     expect(filterSlashCommands("e").map((c) => c.name)).toEqual([
       "/resume",
       "/memory",
+      "/schedule",
       "/clear",
       "/compress",
       "/mode",
@@ -45,6 +46,7 @@ describe("filterSlashCommands", () => {
     expect(filterSlashCommands("comp").map((c) => c.name)).toEqual(["/compress"]);
     expect(filterSlashCommands("cont").map((c) => c.name)).toEqual(["/continue"]);
     expect(filterSlashCommands("skill").map((c) => c.name)).toEqual(["/skills"]);
+    expect(filterSlashCommands("sched").map((c) => c.name)).toEqual(["/schedule"]);
   });
 
   it("returns nothing when no command matches", () => {

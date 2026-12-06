@@ -4,6 +4,7 @@ import { createAuthorizedMcpBindingFactory } from "../../domains/mcp/management/
 import type { McpSessionControl } from "../../domains/mcp/management/sessionControl";
 import { memoryIdSchema } from "../../domains/memory/model/memorySchema";
 import type { SessionMemoryRuntime } from "../../domains/memory/runtime/sessionMemoryRuntime";
+import { renderScheduledWakeupXml } from "../../domains/schedule/model";
 import type { SessionRecorder } from "../../domains/session/recorder/sessionRecorder";
 import {
   commitResolvedUserInput,
@@ -17,6 +18,7 @@ import type {
 import { UnifiedAgent } from "../../features/unified/UnifiedAgent";
 import type { EvilJellyBindings } from "../../shared/host/bindings";
 import { releasePromptResources } from "../../shared/host/promptResourceLifecycle";
+import type { ScheduledWakeupEvent } from "../../shared/host/routerEvent";
 import { modelFailureYielded } from "../../shared/model/modelFailureProgress";
 import {
   type FrozenUserInputV1,
@@ -581,6 +583,44 @@ export async function executeConversationTurn(
       );
     }
   }
+}
+
+/** Execute one host-triggered scheduled wakeup turn without creating a synthetic user_input draft. */
+export async function executeScheduledTurn(
+  runtime: ConversationTurnRuntime,
+  event: ScheduledWakeupEvent,
+): Promise<TurnExecutionResult> {
+  const turnId = createTurnId();
+  const wakeupMessage: Message = {
+    role: "user",
+    content: renderScheduledWakeupXml(event),
+  };
+  const nextHint = event.final
+    ? "final run"
+    : event.nextRunAtIso
+      ? `next: ${event.nextRunAtIso}`
+      : "";
+  const suffix = nextHint ? `, ${nextHint}` : "";
+  runtime.host.onTurnStart?.();
+  runtime.host.logSystemEvent(
+    `\n[Schedule] Wakeup ${event.scheduleId} — ${event.label} (run ${event.runNumber}/${event.maxRuns}${suffix})\n`,
+  );
+  await runtime.sessionRecorder?.recordMessage(
+    turnId,
+    {
+      kind: "schedule",
+      scheduleId: event.scheduleId,
+      label: event.label,
+      runNumber: event.runNumber,
+      maxRuns: event.maxRuns,
+    },
+    wakeupMessage,
+  );
+  return runCommittedConversationTurn(runtime, {
+    turnId,
+    userMessage: wakeupMessage,
+    mcpServerIds: [],
+  });
 }
 
 /** Retry a pre-output transient model failure from its context without another user input or Turn. */
