@@ -416,7 +416,11 @@ export function buildTranscript(
       continue;
     }
     if (event.type === "message_recorded") {
-      if (event.source.kind === "agent_runtime" || event.source.kind === "recovery") {
+      if (
+        event.source.kind === "agent_runtime" ||
+        event.source.kind === "recovery" ||
+        event.source.kind === "schedule"
+      ) {
         continue;
       }
       appendTranscriptMessage(

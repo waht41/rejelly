@@ -360,6 +360,9 @@ importers:
       cli-highlight:
         specifier: 2.1.11
         version: 2.1.11
+      croner:
+        specifier: ^11.1.0
+        version: 11.1.0
       diff:
         specifier: ^9.0.0
         version: 9.0.0
@@ -3645,6 +3648,10 @@ packages:
 
   create-require@1.1.1:
     resolution: {integrity: sha512-dcKFX3jn0MpIaXjisoRvexIJVEKzaq7z2rZKxf+MSr9TkdmHmsU4m2lcLojrj/FHl8mk5VxMmYA+ftRkP/3oKQ==}
+
+  croner@11.1.0:
+    resolution: {integrity: sha512-M22AqGQpnUb35pzV2lu0VNH4M0DzUrcqzkI71K8u6OtbVmkIWH4Jkb+2jwqi1kAooaNezm5AbErJizspj6k4qw==}
+    engines: {node: '>=18.0'}
 
   cross-env@7.0.3:
     resolution: {integrity: sha512-+/HKd6EgcQCJGh2PSjZuUitQBQynKor4wrFbRg4DtAgS1aWO+gU52xpH7M9ScGgXSYmAVS9bIJ8EzuaGw0oNAw==}
@@ -9368,6 +9375,8 @@ snapshots:
       vary: 1.1.2
 
   create-require@1.1.1: {}
+
+  croner@11.1.0: {}
 
   cross-env@7.0.3:
     dependencies:

@@ -141,6 +141,7 @@
           "@feature:replay",
           "@domain:mcp",
           "@domain:memory",
+          "@domain:schedule",
           "@domain:session:model",
           "@domain:session:projection",
           "@domain:session:repository",
@@ -151,6 +152,7 @@
         "@cli:mcp-runtime": ["@domain:mcp"],
         "@feature:unified": [
           "@domain:memory",
+          "@domain:schedule",
           "@domain:workspace",
           "@domain:web",
           "@domain:skills:agent",
