@@ -68,3 +68,15 @@ export function nextCronOccurrence(parsed: ParsedCronExpression, after: Date): D
   }
   return next;
 }
+
+const MAX_COMPACT_DESCRIPTION_CHARS = 36;
+
+/** Concise human-readable summary for the bottom status strip; falls back to raw cron if verbose. */
+export function formatCronSummary(parsed: ParsedCronExpression): string {
+  const raw = parsed.job.describe()?.trim().replace(/\.$/, "") ?? "";
+  const compact = raw.replace(/^At every /i, "every ").replace(/^At /i, "at ");
+  if (compact.length > 0 && compact.length <= MAX_COMPACT_DESCRIPTION_CHARS) {
+    return compact;
+  }
+  return `cron "${parsed.expression}"`;
+}

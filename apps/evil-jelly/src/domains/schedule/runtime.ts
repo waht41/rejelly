@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { ScheduledWakeupEvent } from "../../shared/host/routerEvent";
 import {
   CronParseError,
+  formatCronSummary,
   nextCronOccurrence,
   type ParsedCronExpression,
   parseCronExpression,
@@ -31,6 +32,7 @@ export interface ScheduleTimerHandle {
 
 export interface SessionScheduleRuntimeOptions {
   readonly onFire: (event: ScheduledWakeupEvent) => void;
+  readonly onChange?: (active: readonly ScheduleEntry[]) => void;
   readonly maxActiveSchedules?: number;
   readonly maxRetainedFinished?: number;
   readonly now?: () => number;
@@ -118,6 +120,15 @@ export function createSessionScheduleRuntime(
     }
   };
 
+  const listActive = (): ScheduleEntry[] =>
+    [...active.values()]
+      .map(toSnapshot)
+      .sort((left, right) => (left.nextRunAt ?? 0) - (right.nextRunAt ?? 0));
+
+  const notifyChange = (): void => {
+    options.onChange?.(listActive());
+  };
+
   const archiveFinished = (record: LiveScheduleRecord): ScheduleEntry => {
     clearRecordTimer(record);
     active.delete(record.id);
@@ -200,6 +211,7 @@ export function createSessionScheduleRuntime(
       firedAtIso: formatLocalIso(firedAtMs),
       ...(nextRunAtMs !== undefined ? { nextRunAtIso: formatLocalIso(nextRunAtMs) } : {}),
     };
+    notifyChange();
     options.onFire(event);
   };
 
@@ -269,6 +281,7 @@ export function createSessionScheduleRuntime(
         trigger = {
           kind: "cron",
           cron: parsedCron.expression,
+          summary: formatCronSummary(parsedCron),
           maxRuns: requestedMaxRuns,
         };
         maxRuns = requestedMaxRuns;
@@ -293,13 +306,13 @@ export function createSessionScheduleRuntime(
       };
       active.set(id, record);
       armRecord(record, firstRunAt);
-      return toSnapshot(record);
+      const snapshot = toSnapshot(record);
+      notifyChange();
+      return snapshot;
     },
 
     list(listOptions) {
-      const activeEntries = [...active.values()]
-        .map(toSnapshot)
-        .sort((left, right) => (left.nextRunAt ?? 0) - (right.nextRunAt ?? 0));
+      const activeEntries = listActive();
       if (!listOptions?.includeFinished) {
         return activeEntries;
       }
@@ -332,7 +345,9 @@ export function createSessionScheduleRuntime(
       if (reason?.trim()) {
         live.cancelReason = reason.trim();
       }
-      return archiveFinished(live);
+      const cancelled = archiveFinished(live);
+      notifyChange();
+      return cancelled;
     },
 
     cancelAll(reason) {
@@ -346,6 +361,9 @@ export function createSessionScheduleRuntime(
           record.cancelReason = reason.trim();
         }
         archiveFinished(record);
+      }
+      if (records.length > 0) {
+        notifyChange();
       }
       return records.length;
     },
@@ -363,6 +381,9 @@ export function createSessionScheduleRuntime(
           cancelled.push(archiveFinished(record));
         }
       }
+      if (cancelled.length > 0) {
+        notifyChange();
+      }
       return cancelled;
     },
 
@@ -377,6 +398,7 @@ export function createSessionScheduleRuntime(
         clearRecordTimer(record);
       }
       active.clear();
+      notifyChange();
     },
   };
 }

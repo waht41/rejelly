@@ -181,6 +181,7 @@ function createOutputBindings(
       out().beginTurn();
     },
     onInputPreparationEnd: () => out().setPreparingInput(null),
+    setActiveSchedules: (schedules) => out().setActiveSchedules(schedules),
   };
 }
 

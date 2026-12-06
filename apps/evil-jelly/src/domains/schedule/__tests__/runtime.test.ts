@@ -214,4 +214,30 @@ describe("SessionScheduleRuntime", () => {
 
     runtime.dispose();
   });
+
+  it("notifies onChange across create, fire, cancel, and dispose", () => {
+    const snapshots: number[] = [];
+    const runtime = createSessionScheduleRuntime({
+      onFire: () => undefined,
+      onChange: (active) => snapshots.push(active.length),
+    });
+
+    const first = runtime.create({
+      label: "One",
+      prompt: "Check 1",
+      trigger: { kind: "after", delaySeconds: 10 },
+    });
+    const second = runtime.create({
+      label: "Two",
+      prompt: "Check 2",
+      trigger: { kind: "after", delaySeconds: 30 },
+    });
+
+    vi.advanceTimersByTime(10_000);
+    runtime.cancel(second.id);
+    runtime.dispose();
+
+    expect(first.id).toBeDefined();
+    expect(snapshots).toEqual([1, 2, 1, 0, 0]);
+  });
 });

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CronParseError, nextCronOccurrence, parseCronExpression } from "../cron";
+import {
+  CronParseError,
+  formatCronSummary,
+  nextCronOccurrence,
+  parseCronExpression,
+} from "../cron";
 
 describe("cron parser (croner)", () => {
   it("computes the next occurrence for step expressions", () => {
@@ -69,5 +74,11 @@ describe("cron parser (croner)", () => {
     expect(() => parseCronExpression("60 * * * *")).toThrow(CronParseError);
     expect(() => parseCronExpression("*/0 * * * *")).toThrow(CronParseError);
     expect(() => parseCronExpression("0 0 31 2 *")).toThrow(CronParseError);
+  });
+
+  it("formats concise cron summaries and falls back when overly verbose", () => {
+    expect(formatCronSummary(parseCronExpression("*/2 * * * *"))).toBe("every 2 minutes");
+    expect(formatCronSummary(parseCronExpression("30 23 * * *"))).toBe("at 23:30");
+    expect(formatCronSummary(parseCronExpression("0 9 * * 1-5"))).toBe('cron "0 9 * * 1-5"');
   });
 });

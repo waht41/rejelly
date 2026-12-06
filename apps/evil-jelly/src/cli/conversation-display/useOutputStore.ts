@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import type {
+  ActiveSchedulePresentation,
   ReconnectProgress,
   RuntimePhase,
   ToolCallGenerationProgress,
@@ -85,6 +86,7 @@ interface OutputState extends RunningToolsState, RuntimeStatusState {
    */
   clearedStaticTurns: Turn[];
   toolCallGeneration: ToolCallGenerationProgress | null;
+  activeSchedules: ActiveSchedulePresentation[];
 
   appendStream: (text: string) => void;
   beginTool: (start: ToolObservationStart) => ToolCallHandle;
@@ -100,6 +102,7 @@ interface OutputState extends RunningToolsState, RuntimeStatusState {
   /** After a mid-turn user pause (confirmation), resume the phase that fits: tools running → "tool", else "working". */
   resumeWork: (detail?: string) => void;
   setPreparingInput: (input: PromptInput | null) => void;
+  setActiveSchedules: (schedules: readonly ActiveSchedulePresentation[]) => void;
   logUser: (content: string, presentation?: UserMessagePresentation) => void;
   updateTranscriptTurn: (update: TranscriptTurnUpdate) => void;
   logAssistant: (content: string) => void;
@@ -151,6 +154,7 @@ export const useOutputStore = create<OutputState>((set) => ({
   pendingInput: null,
   preparingInput: null,
   toolCallGeneration: null,
+  activeSchedules: [],
 
   appendStream: (text) => {
     assistantSegmentActive = true;
@@ -417,6 +421,8 @@ export const useOutputStore = create<OutputState>((set) => ({
       runtime: idleRuntime(),
     }));
   },
+  setActiveSchedules: (schedules) => set({ activeSchedules: [...schedules] }),
+
   runAtSafeOutputBoundary: (operation) => {
     if (isAtSafeOutputBoundary()) {
       operation();
@@ -465,6 +471,7 @@ export function resetOutputSession(): void {
     clearedStaticTurns: [],
     pendingInput: null,
     preparingInput: null,
+    activeSchedules: [],
   });
 }
 

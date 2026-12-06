@@ -36,6 +36,7 @@ export type ScheduleTrigger =
   | {
       readonly kind: "cron";
       readonly cron: string;
+      readonly summary: string;
       readonly maxRuns: number;
     };
 
