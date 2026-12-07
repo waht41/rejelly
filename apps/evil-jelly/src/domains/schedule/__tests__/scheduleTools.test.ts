@@ -77,4 +77,46 @@ describe("schedule tools (pseudo-XML contract)", () => {
     expect(xml).toMatch(/^<scheduled_wakeup-[a-f0-9]{8} /);
     expect(xml).toContain("Body with literal </scheduled_wakeup> inside");
   });
+
+  it("includes delivered_at, delayed_seconds, and coalesced_runs only when delayed or coalesced", () => {
+    const firedAtMs = new Date(2026, 11, 7, 17, 37, 42).getTime();
+    const immediateXml = renderScheduledWakeupXml(
+      {
+        kind: "scheduled_wakeup",
+        scheduleId: "sch_1234abcd",
+        label: "Immediate",
+        triggerKind: "after",
+        prompt: "Check",
+        runNumber: 1,
+        maxRuns: 1,
+        final: true,
+        firedAtIso: "2026-12-07T17:37:42+08:00",
+        firedAtMs,
+      },
+      { deliveredAtMs: firedAtMs + 400 },
+    );
+    expect(immediateXml).not.toContain("delayed_seconds=");
+    expect(immediateXml).not.toContain("delivered_at=");
+    expect(immediateXml).not.toContain("coalesced_runs=");
+
+    const delayedXml = renderScheduledWakeupXml(
+      {
+        kind: "scheduled_wakeup",
+        scheduleId: "sch_1234abcd",
+        label: "Queued",
+        triggerKind: "cron",
+        prompt: "Check",
+        runNumber: 3,
+        maxRuns: 5,
+        final: false,
+        firedAtIso: "2026-12-07T17:37:42+08:00",
+        firedAtMs,
+        coalescedCount: 2,
+      },
+      { deliveredAtMs: firedAtMs + 12_400 },
+    );
+    expect(delayedXml).toContain('delayed_seconds="12"');
+    expect(delayedXml).toContain("delivered_at=");
+    expect(delayedXml).toContain('coalesced_runs="2"');
+  });
 });

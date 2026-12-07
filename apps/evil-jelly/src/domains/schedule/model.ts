@@ -186,7 +186,15 @@ export function renderScheduleErrorXml(
   });
 }
 
-export function renderScheduledWakeupXml(event: ScheduledWakeupEvent): string {
+export function renderScheduledWakeupXml(
+  event: ScheduledWakeupEvent,
+  options?: { deliveredAtMs?: number },
+): string {
+  const firedAtMs = event.firedAtMs ?? Date.parse(event.firedAtIso);
+  const delayedSeconds =
+    options?.deliveredAtMs !== undefined && Number.isFinite(firedAtMs)
+      ? Math.floor((options.deliveredAtMs - firedAtMs) / 1000)
+      : 0;
   return renderPseudoXmlElement("scheduled_wakeup", event.prompt, {
     id: event.scheduleId,
     label: event.label,
@@ -194,6 +202,15 @@ export function renderScheduledWakeupXml(event: ScheduledWakeupEvent): string {
     run: `${event.runNumber}/${event.maxRuns}`,
     final: String(event.final),
     fired_at: event.firedAtIso,
+    ...(delayedSeconds >= 1 && options?.deliveredAtMs !== undefined
+      ? {
+          delivered_at: formatLocalIso(options.deliveredAtMs),
+          delayed_seconds: String(delayedSeconds),
+        }
+      : {}),
+    ...(event.coalescedCount && event.coalescedCount > 1
+      ? { coalesced_runs: String(event.coalescedCount) }
+      : {}),
     ...(event.nextRunAtIso ? { next_run_at: event.nextRunAtIso } : {}),
   });
 }

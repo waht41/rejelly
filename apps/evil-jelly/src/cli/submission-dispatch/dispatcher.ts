@@ -11,6 +11,7 @@ import {
   clearQueuedWakeups,
   dequeueMainEvent,
   dequeueMainInput,
+  drainQueuedWakeups,
   enqueueMainInput,
   enqueueWakeupEvent,
   isAwaitingMainInput,
@@ -38,6 +39,7 @@ export interface SubmissionDispatcher {
   getInput: () => Promise<PromptInput>;
   getNextEvent: () => Promise<MainRouterEvent>;
   enqueueWakeup: (event: ScheduledWakeupEvent) => void;
+  drainPendingWakeups: () => ScheduledWakeupEvent[];
   clearPendingWakeups: () => void;
   cancel: (reason: string) => boolean;
 }
@@ -206,6 +208,8 @@ export function createSubmissionDispatcher(
     enqueueWakeup: (event) => {
       enqueueWakeupEvent(event);
     },
+
+    drainPendingWakeups: () => drainQueuedWakeups(),
 
     clearPendingWakeups: () => {
       clearQueuedWakeups();

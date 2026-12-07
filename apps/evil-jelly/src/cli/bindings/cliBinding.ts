@@ -210,6 +210,7 @@ function createPromptBindings(options: {
   getInput: PromptInputBindings["getInput"];
   getNextEvent: NonNullable<PromptInputBindings["getNextEvent"]>;
   enqueueWakeup: NonNullable<PromptInputBindings["enqueueWakeup"]>;
+  drainPendingWakeups: NonNullable<PromptInputBindings["drainPendingWakeups"]>;
   clearPendingWakeups: NonNullable<PromptInputBindings["clearPendingWakeups"]>;
   suspendInkForExternalProcess: <T>(fn: () => Promise<T>) => Promise<T>;
   onApprovalRequested: () => void;
@@ -218,6 +219,7 @@ function createPromptBindings(options: {
     getInput,
     getNextEvent,
     enqueueWakeup,
+    drainPendingWakeups,
     clearPendingWakeups,
     suspendInkForExternalProcess,
     onApprovalRequested,
@@ -228,6 +230,7 @@ function createPromptBindings(options: {
     getInput,
     getNextEvent,
     enqueueWakeup,
+    drainPendingWakeups,
     clearPendingWakeups,
     restoreWithdrawnInput: (input) => {
       useOutputStore.getState().setPreparingInput(null);
@@ -326,6 +329,7 @@ export function createCliHostBindings(options: CreateCliHostBindingsOptions): {
       return submission.getNextEvent();
     },
     enqueueWakeup: submission.enqueueWakeup,
+    drainPendingWakeups: submission.drainPendingWakeups,
     clearPendingWakeups: submission.clearPendingWakeups,
     suspendInkForExternalProcess: lifecycle.suspendForExternalProcess,
   });

@@ -45,8 +45,8 @@ export type ConversationAgentProps =
       message: Message;
       /** Retry a failed model dispatch with its full context instead of appending the input again. */
       retryHistory?: Message[];
-      /** Steers are likewise prepared before they cross into the model policy. */
-      pendingUserMessages?: () => Message[] | Promise<Message[]>;
+      /** Steers and mid-turn wakeups prepared before they cross into the model policy. */
+      pendingUserMessages?: (context: { step: number }) => Message[] | Promise<Message[]>;
     })
   | (ConversationAgentBaseProps & {
       /** Compression operates only on history and has no synthetic current user turn. */

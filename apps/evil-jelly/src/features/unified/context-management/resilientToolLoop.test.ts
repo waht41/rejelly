@@ -358,4 +358,54 @@ describe("runResilientToolCallLoopPolicy session recorder", () => {
     ).resolves.toMatchObject({ aborted: false, data: "done" });
     expect(policyMocks.executeValidatedLoopTurn).toHaveBeenCalledTimes(2);
   });
+
+  it("passes loop step to pendingUserMessages so mid-turn wakeups inject only after tool rounds", async () => {
+    const modelCall: Message = {
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: "call-1", name: "run_command", arguments: "{}" }],
+    };
+    const final: Message = { role: "assistant", content: "handled command + wakeup" };
+    policyMocks.executeValidatedLoopTurn
+      .mockResolvedValueOnce({
+        kind: "tool_calls",
+        calls: modelCall.tool_calls,
+        deltaMessages: [modelCall],
+      })
+      .mockResolvedValueOnce({
+        kind: "content",
+        data: "handled command + wakeup",
+        deltaMessages: [final],
+      });
+    policyMocks.executeTools.mockResolvedValueOnce([
+      { role: "tool", tool_call_id: "call-1", content: "command ok" },
+    ]);
+    const seenSteps: number[] = [];
+    const ctx = {
+      maxTurnSteps: 3,
+      maxRetries: 0,
+      messages: [{ role: "user", content: "run 30s command and 20s timer" }],
+      tools: [],
+      fork: vi.fn(function (this: PromptContext, overrides) {
+        return { ...this, ...overrides };
+      }),
+      span: { setAttribute: vi.fn() },
+    } as unknown as PromptContext;
+
+    const result = await runResilientToolCallLoopPolicy(ctx, {
+      pendingUserMessages: ({ step }) => {
+        seenSteps.push(step);
+        return step > 0
+          ? [{ role: "user", content: "<scheduled_wakeup>fired during tool</scheduled_wakeup>" }]
+          : [];
+      },
+    });
+
+    expect(seenSteps).toEqual([0, 1]);
+    expect(result).toMatchObject({ aborted: false, data: "handled command + wakeup" });
+    const secondCallArgs = policyMocks.executeValidatedLoopTurn.mock.calls[1]?.[0];
+    expect(secondCallArgs?.runtime.messages.map((m: Message) => m.content)).toContain(
+      "<scheduled_wakeup>fired during tool</scheduled_wakeup>",
+    );
+  });
 });

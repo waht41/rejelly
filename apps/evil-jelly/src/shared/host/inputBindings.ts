@@ -169,6 +169,8 @@ export interface PromptInputBindings {
   getNextEvent?: () => Promise<MainRouterEvent>;
   /** Push a non-user scheduled wakeup into the host router event queue. */
   enqueueWakeup?: (event: ScheduledWakeupEvent) => void;
+  /** Drain queued scheduled wakeups for mid-turn injection between tool rounds. */
+  drainPendingWakeups?: () => ScheduledWakeupEvent[];
   /** Discard queued wakeups that belonged to a previous logical session. */
   clearPendingWakeups?: () => void;
   /**

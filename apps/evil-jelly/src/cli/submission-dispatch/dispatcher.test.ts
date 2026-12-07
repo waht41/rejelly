@@ -291,6 +291,7 @@ describe("submission dispatcher", () => {
       kind: "scheduled_wakeup",
       scheduleId: "sch_1111aaaa",
       runNumber: 2,
+      coalescedCount: 2,
     });
   });
 
@@ -314,5 +315,27 @@ describe("submission dispatcher", () => {
     const pending = dispatcher.getNextEvent();
     dispatcher.submit(textPromptInput("fresh"));
     await expect(pending).resolves.toEqual({ kind: "user_input", input: textPromptInput("fresh") });
+  });
+
+  it("drains queued wakeups atomically for mid-turn injection", () => {
+    const { ports } = createPorts();
+    const dispatcher = createSubmissionDispatcher(ports);
+
+    dispatcher.enqueueWakeup({
+      kind: "scheduled_wakeup",
+      scheduleId: "sch_midturn1",
+      label: "Busy timer",
+      triggerKind: "after",
+      prompt: "Check command status",
+      runNumber: 1,
+      maxRuns: 1,
+      final: true,
+      firedAtIso: "2026-12-07T17:37:42+08:00",
+    });
+
+    const firstDrain = dispatcher.drainPendingWakeups();
+    expect(firstDrain).toHaveLength(1);
+    expect(firstDrain[0]?.scheduleId).toBe("sch_midturn1");
+    expect(dispatcher.drainPendingWakeups()).toEqual([]);
   });
 });

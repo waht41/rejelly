@@ -209,6 +209,7 @@ export function createSessionScheduleRuntime(
       maxRuns: record.maxRuns,
       final: isFinal || nextRunAtMs === undefined,
       firedAtIso: formatLocalIso(firedAtMs),
+      firedAtMs,
       ...(nextRunAtMs !== undefined ? { nextRunAtIso: formatLocalIso(nextRunAtMs) } : {}),
     };
     notifyChange();

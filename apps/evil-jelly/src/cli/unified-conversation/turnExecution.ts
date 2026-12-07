@@ -154,10 +154,57 @@ async function commitUserInput(
   return { frozen, message };
 }
 
-async function drainAndPrepareSteerMessages(
+function formatScheduledWakeupNotice(event: ScheduledWakeupEvent, deliveredAtMs: number): string {
+  const parts: string[] = [];
+  const firedAtMs = event.firedAtMs ?? Date.parse(event.firedAtIso);
+  const delayedSeconds = Number.isFinite(firedAtMs)
+    ? Math.floor((deliveredAtMs - firedAtMs) / 1000)
+    : 0;
+  if (delayedSeconds >= 1) {
+    parts.push(`delayed ${delayedSeconds}s`);
+  }
+  if (event.coalescedCount && event.coalescedCount > 1) {
+    parts.push(`${event.coalescedCount} runs coalesced`);
+  }
+  if (event.final) {
+    parts.push("final run");
+  } else if (event.nextRunAtIso) {
+    parts.push(`next: ${event.nextRunAtIso}`);
+  }
+  const suffix = parts.length > 0 ? `, ${parts.join(", ")}` : "";
+  return `\n[Schedule] Wakeup ${event.scheduleId} — ${event.label} (run ${event.runNumber}/${event.maxRuns}${suffix})\n`;
+}
+
+async function prepareScheduledWakeupMessage(
+  runtime: ConversationTurnRuntime,
+  turnId: string,
+  event: ScheduledWakeupEvent,
+): Promise<Message> {
+  const deliveredAtMs = Date.now();
+  const wakeupMessage: Message = {
+    role: "user",
+    content: renderScheduledWakeupXml(event, { deliveredAtMs }),
+  };
+  runtime.host.logSystemEvent(formatScheduledWakeupNotice(event, deliveredAtMs));
+  await runtime.sessionRecorder?.recordMessage(
+    turnId,
+    {
+      kind: "schedule",
+      scheduleId: event.scheduleId,
+      label: event.label,
+      runNumber: event.runNumber,
+      maxRuns: event.maxRuns,
+    },
+    wakeupMessage,
+  );
+  return wakeupMessage;
+}
+
+async function drainAndPrepareMidTurnMessages(
   runtime: ConversationTurnRuntime,
   turnId: string,
   turnMcpSelection: Set<string>,
+  step: number,
   onInputCommitted: () => void,
 ): Promise<Message[]> {
   const messages: Message[] = [];
@@ -181,6 +228,17 @@ async function drainAndPrepareSteerMessages(
   } catch (error) {
     await Promise.all(inputs.map((input) => releasePromptResources(input).catch(() => undefined)));
     throw error;
+  }
+
+  // Only inject queued scheduled wakeups after at least one tool round (step > 0) so an
+  // initial user submission keeps strict priority and empty-abort withdrawal stays intact.
+  if (step > 0) {
+    const wakeups = runtime.host.drainPendingWakeups?.() ?? [];
+    for (const event of wakeups) {
+      const wakeupMessage = await prepareScheduledWakeupMessage(runtime, turnId, event);
+      onInputCommitted();
+      messages.push(wakeupMessage);
+    }
   }
   return messages;
 }
@@ -320,8 +378,8 @@ async function runCommittedConversationTurn(
       UnifiedAgent({
         message: input.userMessage,
         history: runtime.session.history,
-        pendingUserMessages: () =>
-          drainAndPrepareSteerMessages(runtime, input.turnId, turnMcpSelection, () => {
+        pendingUserMessages: ({ step }) =>
+          drainAndPrepareMidTurnMessages(runtime, input.turnId, turnMcpSelection, step, () => {
             additionalInputCommitted = true;
             reportInputProgress();
           }),
@@ -591,31 +649,8 @@ export async function executeScheduledTurn(
   event: ScheduledWakeupEvent,
 ): Promise<TurnExecutionResult> {
   const turnId = createTurnId();
-  const wakeupMessage: Message = {
-    role: "user",
-    content: renderScheduledWakeupXml(event),
-  };
-  const nextHint = event.final
-    ? "final run"
-    : event.nextRunAtIso
-      ? `next: ${event.nextRunAtIso}`
-      : "";
-  const suffix = nextHint ? `, ${nextHint}` : "";
   runtime.host.onTurnStart?.();
-  runtime.host.logSystemEvent(
-    `\n[Schedule] Wakeup ${event.scheduleId} — ${event.label} (run ${event.runNumber}/${event.maxRuns}${suffix})\n`,
-  );
-  await runtime.sessionRecorder?.recordMessage(
-    turnId,
-    {
-      kind: "schedule",
-      scheduleId: event.scheduleId,
-      label: event.label,
-      runNumber: event.runNumber,
-      maxRuns: event.maxRuns,
-    },
-    wakeupMessage,
-  );
+  const wakeupMessage = await prepareScheduledWakeupMessage(runtime, turnId, event);
   return runCommittedConversationTurn(runtime, {
     turnId,
     userMessage: wakeupMessage,

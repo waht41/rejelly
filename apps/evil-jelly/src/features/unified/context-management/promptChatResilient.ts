@@ -49,7 +49,7 @@ export type PromptChatResilientMessage = Message | Message[];
 export interface PromptChatResilientOptions<TSchema extends z.ZodTypeAny = z.ZodTypeAny> {
   message?: PromptChatResilientMessage;
   schema?: TSchema;
-  pendingUserMessages?: () => Message[] | Promise<Message[]>;
+  pendingUserMessages?: (context: { step: number }) => Message[] | Promise<Message[]>;
   toolsForDispatch?: (
     baseTools: readonly ToolDefinition[],
   ) => readonly ToolDefinition[] | Promise<readonly ToolDefinition[]>;

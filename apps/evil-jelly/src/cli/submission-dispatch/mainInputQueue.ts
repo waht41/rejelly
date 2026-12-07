@@ -28,6 +28,14 @@ export function clearQueuedWakeups(): void {
   queuedWakeups = [];
 }
 
+/** Atomically drain queued scheduled wakeups (used for mid-turn injection after tool rounds). */
+export function drainQueuedWakeups(): ScheduledWakeupEvent[] {
+  if (queuedWakeups.length === 0) return [];
+  const drained = queuedWakeups;
+  queuedWakeups = [];
+  return drained;
+}
+
 export function enqueueMainInput(value: PromptInput): void {
   const snapshot = copyPromptInput(value);
   if (pendingEventResolver) {
@@ -62,7 +70,11 @@ export function enqueueWakeupEvent(event: ScheduledWakeupEvent): void {
   }
   const existingIndex = queuedWakeups.findIndex((item) => item.scheduleId === event.scheduleId);
   if (existingIndex >= 0) {
-    queuedWakeups[existingIndex] = event;
+    const previousCount = queuedWakeups[existingIndex]!.coalescedCount ?? 1;
+    queuedWakeups[existingIndex] = {
+      ...event,
+      coalescedCount: previousCount + (event.coalescedCount ?? 1),
+    };
   } else {
     queuedWakeups.push(event);
   }

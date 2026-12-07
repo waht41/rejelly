@@ -15,7 +15,10 @@ export interface ScheduledWakeupEvent {
   readonly maxRuns: number;
   readonly final: boolean;
   readonly firedAtIso: string;
+  readonly firedAtMs?: number;
   readonly nextRunAtIso?: string;
+  /** Number of fires merged into this queued wakeup while the agent was busy (>1 only when coalesced). */
+  readonly coalescedCount?: number;
 }
 
 export type MainRouterEvent =
