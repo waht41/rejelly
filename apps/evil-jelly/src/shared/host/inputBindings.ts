@@ -1,4 +1,5 @@
 import type { PromptInput } from "../model/prompt/promptInput";
+import type { MainRouterEvent, ScheduledWakeupEvent } from "./routerEvent";
 
 /** Path-free Skill metadata a host may expose in an explicit-selection UI. */
 export interface UserSkillListItem {
@@ -164,6 +165,14 @@ export type McpManagerAction =
 /** User input, picker inventory, and general prompt choices supplied to the agent runtime. */
 export interface PromptInputBindings {
   getInput: () => Promise<PromptInput>;
+  /** Unified router event stream (user input + scheduled wakeups). Falls back to getInput when omitted. */
+  getNextEvent?: () => Promise<MainRouterEvent>;
+  /** Push a non-user scheduled wakeup into the host router event queue. */
+  enqueueWakeup?: (event: ScheduledWakeupEvent) => void;
+  /** Drain queued scheduled wakeups for mid-turn injection between tool rounds. */
+  drainPendingWakeups?: () => ScheduledWakeupEvent[];
+  /** Discard queued wakeups that belonged to a previous logical session. */
+  clearPendingWakeups?: () => void;
   /**
    * Takes ownership of a freshly withdrawn input, including temporary attachments. Prepend it
    * to the live draft, preserving existing content and attachments (with a newline separator).

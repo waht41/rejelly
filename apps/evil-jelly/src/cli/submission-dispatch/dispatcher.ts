@@ -1,3 +1,4 @@
+import type { MainRouterEvent, ScheduledWakeupEvent } from "../../shared/host/routerEvent";
 import {
   assertValidPromptInput,
   isPromptInputSemanticallyEmpty,
@@ -7,8 +8,12 @@ import {
   textPromptInput,
 } from "../../shared/model/prompt/promptInput";
 import {
+  clearQueuedWakeups,
+  dequeueMainEvent,
   dequeueMainInput,
+  drainQueuedWakeups,
   enqueueMainInput,
+  enqueueWakeupEvent,
   isAwaitingMainInput,
   rejectPendingLineInput,
   resetMainInputQueue,
@@ -32,6 +37,10 @@ export interface SubmissionDispatchPorts {
 export interface SubmissionDispatcher {
   submit: (input: PromptInput) => void;
   getInput: () => Promise<PromptInput>;
+  getNextEvent: () => Promise<MainRouterEvent>;
+  enqueueWakeup: (event: ScheduledWakeupEvent) => void;
+  drainPendingWakeups: () => ScheduledWakeupEvent[];
+  clearPendingWakeups: () => void;
   cancel: (reason: string) => boolean;
 }
 
@@ -162,6 +171,48 @@ export function createSubmissionDispatcher(
       } finally {
         setAwaitingMainInput(false);
       }
+    },
+
+    getNextEvent: async () => {
+      if (pendingSeed) {
+        pendingSeed = false;
+        setAwaitingMainInput(false);
+        const input = textPromptInput((options?.seedLine ?? "").trim());
+        ports.onMainInput?.(input);
+        ports.setInputPhase("working");
+        return { kind: "user_input", input };
+      }
+      const pendingSteers = drainSteers();
+      if (pendingSteers.length > 0) {
+        const [next, ...rest] = pendingSteers;
+        for (const input of rest) enqueueMainInput(input);
+        setAwaitingMainInput(false);
+        ports.onMainInput?.(next!);
+        ports.setInputPhase("working");
+        return { kind: "user_input", input: next! };
+      }
+      ports.setInputPhase("awaiting");
+      setAwaitingMainInput(true);
+      try {
+        const event = await dequeueMainEvent();
+        if (event.kind === "user_input") {
+          ports.onMainInput?.(event.input);
+        }
+        ports.setInputPhase("working");
+        return event;
+      } finally {
+        setAwaitingMainInput(false);
+      }
+    },
+
+    enqueueWakeup: (event) => {
+      enqueueWakeupEvent(event);
+    },
+
+    drainPendingWakeups: () => drainQueuedWakeups(),
+
+    clearPendingWakeups: () => {
+      clearQueuedWakeups();
     },
 
     cancel: (reason) => {

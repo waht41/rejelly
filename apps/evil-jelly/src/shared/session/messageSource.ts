@@ -20,6 +20,7 @@ const nonUserMessageSourceSchemas = [
   z.object({ kind: z.literal("tool") }).passthrough(),
   z.object({ kind: z.literal("agent_runtime") }).passthrough(),
   z.object({ kind: z.literal("recovery") }).passthrough(),
+  z.object({ kind: z.literal("schedule") }).passthrough(),
 ] as const;
 
 export const nonUserMessageSourceSchema = z.discriminatedUnion("kind", nonUserMessageSourceSchemas);

@@ -35,6 +35,7 @@
     "ansi-escapes": "^7.3.0",
     "cac": "catalog:",
     "cli-highlight": "2.1.11",
+    "croner": "^11.1.0",
     "diff": "^9.0.0",
     "dotenv": "catalog:",
     "fast-glob": "^3.3.3",

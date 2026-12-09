@@ -18,6 +18,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: "/mcp", description: "Open the MCP server manager" },
   { name: "/memory", description: "View and manage persistent memory" },
   { name: "/skills", description: "Open the local Skill browser" },
+  {
+    name: "/schedule",
+    description: "Schedule a delayed or recurring wakeup (list/cancel/clear or <when> <task>)",
+  },
   { name: "/clear", description: "Start a new empty session" },
   { name: "/compress", description: "Compress the current session history" },
   { name: "/mode", description: "Toggle interaction mode (normal ⇄ auto)" },

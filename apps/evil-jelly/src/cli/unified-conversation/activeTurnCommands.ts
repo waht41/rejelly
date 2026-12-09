@@ -4,6 +4,7 @@ import {
 } from "../submission-dispatch/pendingSubmissions";
 import { isMcpLocalCommand } from "./mcpCommands";
 import { isMemoryLocalCommand } from "./memoryCommands";
+import { isScheduleLocalCommand } from "./scheduleCommands";
 import { isSkillsLocalCommand } from "./skillsCommands";
 
 export interface ActiveTurnCommandPorts {
@@ -11,6 +12,7 @@ export interface ActiveTurnCommandPorts {
   handleSkills: (commandText: string) => Promise<void>;
   handleMemory: (commandText: string) => Promise<void>;
   handleMcp: (commandText: string) => Promise<void>;
+  handleSchedule?: (commandText: string) => void;
   runAtSafeOutputBoundary?: (operation: () => void) => () => void;
   logFailure: (error: unknown) => void;
 }
@@ -64,6 +66,10 @@ export function createActiveTurnCommands(ports: ActiveTurnCommandPorts): ActiveT
       }
       if (isMcpLocalCommand(commandText)) {
         start(() => ports.handleMcp(commandText));
+        return true;
+      }
+      if (ports.handleSchedule && isScheduleLocalCommand(commandText)) {
+        ports.handleSchedule(commandText);
         return true;
       }
       return false;

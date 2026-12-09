@@ -6,6 +6,10 @@ import {
   MEMORY_RUNTIME_PROVIDER_KEY,
   type SessionMemoryRuntime,
 } from "../../domains/memory/runtime/sessionMemoryRuntime";
+import {
+  SCHEDULE_RUNTIME_PROVIDER_KEY,
+  type SessionScheduleRuntime,
+} from "../../domains/schedule/runtime";
 import type { SessionRecorder } from "../../domains/session/recorder/sessionRecorder";
 import {
   materializeMessageHistory,
@@ -39,6 +43,7 @@ import {
   type PromptInput,
   promptInputCommandText,
   promptInputPlainText,
+  textPromptInput,
 } from "../../shared/model/prompt/promptInput";
 import { startupTimeline } from "../../shared/profile/startup/timeline";
 import { registerInterruptibleTask } from "../../shared/task-interruption/taskStack";
@@ -54,6 +59,12 @@ import type { ConversationLoopControl } from "./interactive/runControl";
 import { handleMcpCommand, isMcpLocalCommand } from "./mcpCommands";
 import { handleMemoryCommand, isMemoryLocalCommand } from "./memoryCommands";
 import {
+  buildSchedulePromptText,
+  handleScheduleCommand,
+  isScheduleLocalCommand,
+  isSchedulePromptCommand,
+} from "./scheduleCommands";
+import {
   handleSkillsCommand,
   isSkillsLocalCommand,
   type SkillDoctorReport,
@@ -62,6 +73,7 @@ import {
   abandonPendingConversationTurn,
   type ConversationTurnRuntime,
   executeConversationTurn,
+  executeScheduledTurn,
   type ResolveMcpUserInput,
   resumeConversationTurn,
   retryConversationTurn,
@@ -118,6 +130,8 @@ type RouterIntent =
   | { kind: "mcp"; rawInput: string }
   | { kind: "memory"; rawInput: string }
   | { kind: "skills"; rawInput: string }
+  | { kind: "schedule_local"; rawInput: string }
+  | { kind: "schedule_prompt"; rawInput: string }
   | { kind: "message"; promptInput: PromptInput; userInput: string };
 
 interface RouterRuntime {
@@ -126,6 +140,7 @@ interface RouterRuntime {
   session: ConversationSession;
   skillSnapshot?: SkillRuntimeSnapshot;
   memoryRuntime?: SessionMemoryRuntime;
+  scheduleRuntime?: SessionScheduleRuntime;
 }
 
 function classifyRouterIntent(promptInput: PromptInput): RouterIntent {
@@ -150,6 +165,12 @@ function classifyRouterIntent(promptInput: PromptInput): RouterIntent {
   }
   if (commandText && isSkillsLocalCommand(commandText)) {
     return { kind: "skills", rawInput: commandText };
+  }
+  if (commandText && isScheduleLocalCommand(commandText)) {
+    return { kind: "schedule_local", rawInput: commandText };
+  }
+  if (commandText && isSchedulePromptCommand(commandText)) {
+    return { kind: "schedule_prompt", rawInput: commandText };
   }
   return { kind: "message", promptInput, userInput: promptInputPlainText(promptInput).trim() };
 }
@@ -347,6 +368,13 @@ async function handleSkills(runtime: RouterRuntime, rawInput: string): Promise<v
   });
 }
 
+function handleSchedule(runtime: RouterRuntime, rawInput: string): void {
+  handleScheduleCommand(rawInput, {
+    runtime: runtime.scheduleRuntime,
+    logSystem: runtime.host.logSystemEvent,
+  });
+}
+
 function formatPersistenceError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -402,6 +430,7 @@ async function runConversationOperation(
     handleSkills: (commandText) => handleSkills(runtime, commandText),
     handleMemory: (commandText) => handleMemory(runtime, commandText),
     handleMcp: (commandText) => handleMcp(runtime, commandText),
+    handleSchedule: (commandText) => handleSchedule(runtime, commandText),
     runAtSafeOutputBoundary: runtime.host.runAtSafeOutputBoundary,
     logFailure: (error) =>
       runtime.host.logSystemEvent(`Background command failed: ${formatPersistenceError(error)}\n`),
@@ -481,6 +510,9 @@ export const MainCliAgent = createAgent<MainCliAgentProps, void>({
     const memoryRuntime = expectResource<SessionMemoryRuntime>(MEMORY_RUNTIME_PROVIDER_KEY, {
       optional: true,
     });
+    const scheduleRuntime = expectResource<SessionScheduleRuntime>(SCHEDULE_RUNTIME_PROVIDER_KEY, {
+      optional: true,
+    });
     const runtime: RouterRuntime = {
       props,
       host,
@@ -489,6 +521,7 @@ export const MainCliAgent = createAgent<MainCliAgentProps, void>({
         optional: true,
       }),
       memoryRuntime,
+      scheduleRuntime,
     };
 
     try {
@@ -500,8 +533,23 @@ export const MainCliAgent = createAgent<MainCliAgentProps, void>({
           summary: entry.summary,
         })) ?? [],
       );
-      const lineInput = await host.getInput();
+      const nextEvent = host.getNextEvent
+        ? await host.getNextEvent()
+        : { kind: "user_input" as const, input: await host.getInput() };
       startupTimeline.emitLateMilestone("first_input_dispatched");
+      if (nextEvent.kind === "scheduled_wakeup") {
+        if (session.recoveryState()) {
+          host.logSystemEvent(
+            `\n[Schedule] Deferred wakeup ${nextEvent.scheduleId} (${nextEvent.label}) because a previous task is awaiting /continue.\n`,
+          );
+          return reborn();
+        }
+        await runConversationOperation(runtime, (turnRuntime) =>
+          executeScheduledTurn(turnRuntime, nextEvent),
+        );
+        return reborn();
+      }
+      const lineInput = nextEvent.input;
       const intent = classifyRouterIntent(lineInput);
       switch (intent.kind) {
         case "empty":
@@ -554,10 +602,31 @@ export const MainCliAgent = createAgent<MainCliAgentProps, void>({
         case "skills":
           await handleSkills(runtime, intent.rawInput);
           return reborn();
-        case "message":
+        case "schedule_local":
+          handleSchedule(runtime, intent.rawInput);
+          return reborn();
+        case "schedule_prompt": {
+          if (!scheduleRuntime) {
+            host.logSystemEvent("Session schedules are unavailable in this runtime.\n");
+            return reborn();
+          }
+          await abandonCurrentRecovery(runtime);
+          await runConversationTurn(
+            runtime,
+            textPromptInput(buildSchedulePromptText(intent.rawInput)),
+          );
+          return reborn();
+        }
+        case "message": {
+          const autoCancelled = scheduleRuntime?.onUserInput() ?? [];
+          if (autoCancelled.length > 0) {
+            const ids = autoCancelled.map((entry) => entry.id).join(", ");
+            host.logSystemEvent(`[Schedule] Auto-cancelled on user input: ${ids}\n`);
+          }
           await abandonCurrentRecovery(runtime);
           await runConversationTurn(runtime, intent.promptInput);
           return reborn();
+        }
       }
     } catch (error) {
       if (isAbortError(error)) {

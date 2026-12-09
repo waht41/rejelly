@@ -1,4 +1,5 @@
 import { arch, platform, release } from "node:os";
+import { formatLocalTimezoneLabel } from "../../domains/schedule/model";
 import { getShellPath } from "../../domains/workspace/execute/executeShellCommand";
 import { getWorkspaceRoot } from "../../shared/fs-policy/workspace-context";
 import { PromptBuilder } from "../../shared/model/prompt/builder";
@@ -97,6 +98,7 @@ export function buildUnifiedInstruction(params: {
   scratchDir: string;
   artifactSummary: string;
   useTerminalUserReplyRule?: boolean;
+  scheduleEnabled?: boolean;
 }): string {
   const { artifactSummary } = params;
   const currentOs = `${platform()} ${release()} (${arch()})`;
@@ -104,9 +106,19 @@ export function buildUnifiedInstruction(params: {
     process.platform === "win32"
       ? `${getShellPath()} (PowerShell syntax; use semicolons instead of cmd.exe && chaining, and do not assume POSIX utilities are installed)`
       : getShellPath();
+  const timezoneNote = params.scheduleEnabled
+    ? `\nLocal Timezone: ${formatLocalTimezoneLabel()}`
+    : "";
   const builder = new PromptBuilder();
   builder.addBlock(
-    `## Environment\nWorkspace Root: ${getWorkspaceRoot()}\nAgent Scratch Dir: ${params.scratchDir}\nCurrent OS: ${currentOs}\nShell: ${shellNote}`,
+    `## Environment\nWorkspace Root: ${getWorkspaceRoot()}\nAgent Scratch Dir: ${params.scratchDir}\nCurrent OS: ${currentOs}\nShell: ${shellNote}${timezoneNote}`,
+  );
+  builder.when(params.scheduleEnabled, (b) =>
+    b.addBlock(
+      "## Session Schedules\n" +
+        "When waiting on long-running work (such as model training, large downloads, or external jobs), use `schedule_create` instead of shell `sleep` or polling loops, then stop calling tools and end your turn to wait for `<scheduled_wakeup>` notifications. " +
+        "Make each schedule prompt self-contained with concrete log/file paths and stop criteria, prefer read-only workspace tools (such as `read_file` or `grep`) over approval-gated shell commands during unattended wakeups, and cancel recurring crons with `schedule_manage` once the monitored work finishes.",
+    ),
   );
   builder.when(params.useTerminalUserReplyRule, (b) =>
     b.addBlock(`${TERMINAL_USER_REPLY_RULE_TITLE}:\n${TERMINAL_USER_REPLY_RULE}`),

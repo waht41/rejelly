@@ -38,7 +38,7 @@ import type {
 export interface ToolCallLoopPolicySnapshot {
   jsonSchema?: JsonSchema;
   parser?: OutputParser;
-  pendingUserMessages?: () => Message[] | Promise<Message[]>;
+  pendingUserMessages?: (context: { step: number }) => Message[] | Promise<Message[]>;
   toolsForDispatch?: (
     baseTools: readonly ToolDefinition[],
   ) => readonly ToolDefinition[] | Promise<readonly ToolDefinition[]>;
@@ -215,7 +215,7 @@ export async function runResilientToolCallLoopPolicy<T = unknown>(
 
   try {
     while (step < maxTurnSteps) {
-      const pendingMessages = (await snapshot.pendingUserMessages?.()) ?? [];
+      const pendingMessages = (await snapshot.pendingUserMessages?.({ step })) ?? [];
       for (const message of pendingMessages) {
         deltaMessages.push(message);
       }

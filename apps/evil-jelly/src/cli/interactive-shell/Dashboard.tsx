@@ -4,6 +4,7 @@
 
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useEffect, useInsertionEffect, useMemo, useState } from "react";
+import type { ActiveSchedulePresentation } from "../../shared/host/presentationBindings";
 import { textPromptInput } from "../../shared/model/prompt/promptInput";
 import { composerProfileEnabled } from "../../shared/profile/selection";
 import { hasActiveInterruptibleTask } from "../../shared/task-interruption/taskStack";
@@ -41,6 +42,7 @@ import { handleLocalCommand } from "./interactiveCommandBinding";
 import { type CtrlCAbortHandler, useCtrlCAbort } from "./useCtrlCAbort";
 
 const PENDING_SUBMISSION_VISIBLE_ROWS = 3;
+const ACTIVE_SCHEDULE_VISIBLE_ROWS = 3;
 const TOOL_TAIL_MAX_ROWS = 8;
 
 function truncateOneLine(text: string, maxChars: number): string {
@@ -54,15 +56,54 @@ function truncateOneLine(text: string, maxChars: number): string {
   return `${oneLine.slice(0, maxChars - 3)}...`;
 }
 
-function ModeBadge() {
+function ActiveScheduleStrip({
+  schedules,
+  columns,
+}: {
+  schedules: readonly ActiveSchedulePresentation[];
+  columns: number;
+}) {
+  if (schedules.length === 0) return null;
+
+  const visible = schedules.slice(0, ACTIVE_SCHEDULE_VISIBLE_ROWS);
+  const hiddenCount = schedules.length - visible.length;
+  const labelBudget = Math.max(16, Math.min(80, columns - 44));
+  return (
+    <Box flexDirection="column" paddingX={1} marginTop={0}>
+      {visible.map((item) => {
+        const runs = item.maxRuns > 1 ? ` · ${item.firedCount}/${item.maxRuns}` : "";
+        return (
+          <Box key={item.id}>
+            <Text color="yellow">● </Text>
+            <Text dimColor>[{item.nextRunTime}] </Text>
+            <Text color="cyan">
+              {truncateOneLine(`${item.label} (${item.cadence}${runs})`, labelBudget)}{" "}
+            </Text>
+            <Text color="yellow">scheduled</Text>
+          </Box>
+        );
+      })}
+      {hiddenCount > 0 ? <Text dimColor> … +{hiddenCount} more (/schedule)</Text> : null}
+    </Box>
+  );
+}
+
+function ModeBadge({ scheduleCount }: { scheduleCount: number }) {
   const mode = useModeStore((s) => s.mode);
   const meta = MODE_META[mode];
+  const scheduleHint =
+    scheduleCount > 0
+      ? ` · ${scheduleCount} schedule${scheduleCount === 1 ? "" : "s"} · /schedule`
+      : "";
   return (
     <Box paddingX={1}>
       <Text color={meta.color} bold>
         ● {meta.label}
       </Text>
-      <Text dimColor> {meta.hint} · shift+tab or /mode</Text>
+      <Text dimColor>
+        {" "}
+        {meta.hint} · shift+tab or /mode{scheduleHint}
+      </Text>
     </Box>
   );
 }
@@ -116,6 +157,7 @@ export function Dashboard({ onCtrlCAbort }: DashboardProps) {
   const clearedStaticTurns = useOutputStore((s) => s.clearedStaticTurns);
   const streamBuffer = useOutputStore((s) => s.streamBuffer);
   const runningTools = useOutputStore((s) => s.runningTools);
+  const activeSchedules = useOutputStore((s) => s.activeSchedules);
   const phase = useOutputStore((s) => s.runtime.phase);
 
   const transcriptRequested = useToolTranscriptViewStore((s) => s.transcriptOpen);
@@ -289,7 +331,8 @@ export function Dashboard({ onCtrlCAbort }: DashboardProps) {
                   />
                 </Box>
                 {composerProfileEnabled() ? <ComposerProfileStatus /> : null}
-                <ModeBadge />
+                <ActiveScheduleStrip schedules={activeSchedules} columns={columns} />
+                <ModeBadge scheduleCount={activeSchedules.length} />
               </Box>
             ) : null}
           </Box>

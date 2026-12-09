@@ -123,6 +123,26 @@ function formatToolProgressLine(ctx: ToolContext): string {
     const cwd = typeof input.cwd === "string" ? input.cwd : "";
     return `[Tools] run_command → ${command}${cwd ? ` (cwd: ${cwd})` : ""}\n`;
   }
+  if (ctx.toolName === "schedule_create") {
+    const label = typeof input.label === "string" ? input.label.trim() : "";
+    const trigger =
+      typeof input.trigger === "object" && input.trigger !== null
+        ? (input.trigger as Record<string, unknown>)
+        : {};
+    const kind = typeof trigger.kind === "string" ? trigger.kind : "schedule";
+    const cadence =
+      kind === "after" && typeof trigger.delaySeconds === "number"
+        ? `in ${trigger.delaySeconds}s`
+        : kind === "cron" && typeof trigger.cron === "string"
+          ? `cron "${trigger.cron}"`
+          : kind;
+    return `[Tools] schedule_create → ${cadence}${label ? ` (${label})` : ""}…\n`;
+  }
+  if (ctx.toolName === "schedule_manage") {
+    const action = typeof input.action === "string" ? input.action : "manage";
+    const id = typeof input.scheduleId === "string" ? ` ${input.scheduleId}` : "";
+    return `[Tools] schedule_manage → ${action}${id}…\n`;
+  }
   if (ctx.toolName === "mcp_reference") {
     const query = typeof input.query === "string" ? input.query.trim() : "";
     return `[Tools] mcp_reference → "${query || "(empty query)"}"…\n`;
