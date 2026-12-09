@@ -385,6 +385,16 @@ describe("inline emphasis from the block AST", () => {
     ]);
   });
 
+  it("preserves single-tilde ranges alongside explicit strikethrough", () => {
+    const ranges = "16~32 个 Actor 进程各带 50~60 个 C# 宿主进程";
+    const text = `${ranges}，~~旧配置~~`;
+    const output = renderToString(createElement(MarkdownViewer, { text, columns: 100 }), {
+      columns: 100,
+    });
+
+    expect(stripAnsi(output)).toBe(`${ranges}，旧配置`);
+  });
+
   it("renders leading emphasis without reparsing block text", () => {
     const output = renderToString(
       createElement(MarkdownViewer, {

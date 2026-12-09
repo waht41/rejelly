@@ -5,7 +5,11 @@ import { unified } from "unified";
 import { normalizeNewlines } from "../../../shared/foundation/string";
 
 // Relax CJK emphasis boundaries only during display parsing; keep message source unchanged.
-const markdownProcessor = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly);
+const markdownProcessor = unified()
+  .use(remarkParse)
+  // Keep literal ranges like 16~32 from pairing with a later tilde as strikethrough.
+  .use(remarkGfm, { singleTilde: false })
+  .use(remarkCjkFriendly);
 
 type MarkdownRoot = ReturnType<typeof markdownProcessor.parse>;
 type RootContent = MarkdownRoot["children"][number];
