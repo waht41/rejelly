@@ -52,6 +52,6 @@ describe("BufferView", () => {
       ),
     );
 
-    expect(output).toBe("❯ Message");
+    expect(output).toBe("❯  Message"); // Leave the first input cell clear for the cursor.
   });
 });

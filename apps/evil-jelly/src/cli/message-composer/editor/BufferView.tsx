@@ -31,9 +31,8 @@ export function BufferView({
       </Box>
       <Box flexDirection="column">
         {empty ? (
-          <Text>
-            <Text dimColor>{placeholder}</Text>
-          </Text>
+          // Reserve the first input cell for the terminal's block cursor.
+          <Text dimColor wrap="truncate-end">{` ${placeholder}`}</Text>
         ) : (
           // Rows are already wrapped to fit, so Ink must not wrap them again.
           // Drop trailing blanks so a width-filling row cannot overflow and
