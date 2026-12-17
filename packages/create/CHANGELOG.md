@@ -1,5 +1,11 @@
 # create-rejelly
 
+## 0.2.2
+
+### Patch Changes
+
+- Update bundled MCP guidance for explicit call signatures, structured results and paginated prompt lists. ([#140](https://github.com/waht41/rejelly/pull/140))
+
 ## 0.2.1
 
 ### Patch Changes

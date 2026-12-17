@@ -1,5 +1,63 @@
 # @rejelly/evil-jelly
 
+## 0.4.0
+
+### Minor Changes
+
+- ### Sessions and inspection
+
+  - Show host policy, Auto mode and manual approval decisions in tool transcripts, and include fuzzy path and web search queries in tool logs. ([#118](https://github.com/waht41/rejelly/pull/118), [#139](https://github.com/waht41/rejelly/pull/139))
+  - Distinguish zero cache reads from missing usage data in `evil inspect --models`. ([#119](https://github.com/waht41/rejelly/pull/119))
+  - Use portable session stores for interactive and headless runs and emit versioned `--result-json` summaries for headless evaluations. ([#120](https://github.com/waht41/rejelly/pull/120))
+  - Avoid duplicate streamed assistant and tool output in headless logs. ([#121](https://github.com/waht41/rejelly/pull/121))
+  - Inspect V2/V3 JSONL sessions directly in read-only mode with `evil inspect --file <path>`. ([#125](https://github.com/waht41/rejelly/pull/125))
+  - Restore ordered message inputs from current traces with `--mock-inputs`. ([#142](https://github.com/waht41/rejelly/pull/142))
+- ### Terminal and interactive experience
+
+  - Profile keyboard input, React commits and Ink frame timing separately, and raise the frame-rate limit to 60 FPS. ([#113](https://github.com/waht41/rejelly/pull/113))
+  - Browse and search past answers with Ctrl+T or `/transcript`, copy complete replies and press `p` to read or copy the original question. ([#141](https://github.com/waht41/rejelly/pull/141))
+  - Withdraw a submission before visible output or committed tool progress. Restore its tokens and attachments ahead of the current draft without losing newer input. ([#148](https://github.com/waht41/rejelly/pull/148))
+  - Open tool and answer browsers in an alternate screen to preserve scrollback, and correct tool transcript viewport sizing. ([#155](https://github.com/waht41/rejelly/pull/155))
+  - Ring the interactive terminal bell for approval requests and when turns lasting at least 10 seconds finish or fail. ([#165](https://github.com/waht41/rejelly/pull/165))
+  - Use `/schedule` for one-off timers and recurring cron wakeups. Wakeups queue behind active work; `/clear`, `/resume` and exit clear schedules. ([#167](https://github.com/waht41/rejelly/pull/167))
+- ### Workspace and command tools
+
+  - Allow targeted exact and bounded replacements in large UTF-8 source files. ([#123](https://github.com/waht41/rejelly/pull/123))
+  - Allow explicit reads, bounded searches and reviewed edits in `.agents` and `.cursor`. ([#130](https://github.com/waht41/rejelly/pull/130))
+  - List directories breadth-first and support bounded discovery in explicitly selected ignored dependency directories. ([#132](https://github.com/waht41/rejelly/pull/132))
+  - Limit `read_webpage` previews to 32 KiB and save longer cleaned pages as Markdown. Search individual files up to 16 MiB with `grep`. ([#143](https://github.com/waht41/rejelly/pull/143))
+  - Replace JS/TS-only AST tools in coding and audit agents with file search and targeted reads. Audit's internal AST analysis is unchanged. ([#150](https://github.com/waht41/rejelly/pull/150))
+  - Grant external directory access once, for the session or persistently for the project. Recursive deletion still requires separate confirmation. User settings changes require one-off human diff approval even in Auto mode. ([#152](https://github.com/waht41/rejelly/pull/152))
+  - Raise the `run_command` limit to 20,000 characters. ([#158](https://github.com/waht41/rejelly/pull/158))
+  - Isolate agent scratch files and webpage snapshots by session in the project's system-temp workspace. ([#159](https://github.com/waht41/rejelly/pull/159), [#160](https://github.com/waht41/rejelly/pull/160))
+  - Simplify command results, save long output in session temp and report capture loss beyond the shared 8 MiB stdout/stderr budget. Log filenames may include arguments from the first 40 command characters. ([#161](https://github.com/waht41/rejelly/pull/161))
+  - Reject local raster images with invalid or mismatched headers in `view_image`. ([#166](https://github.com/waht41/rejelly/pull/166))
+
+### Patch Changes
+
+- ### CLI behavior
+
+  - Render fenced code blocks in lists, CJK emphasis next to punctuation and numeric ranges such as `16~32` correctly. ([#117](https://github.com/waht41/rejelly/pull/117), [#156](https://github.com/waht41/rejelly/pull/156), [#168](https://github.com/waht41/rejelly/pull/168))
+  - Fix user-message backgrounds, line wrapping and caret alignment when pasting tabs. ([#144](https://github.com/waht41/rejelly/pull/144), [#145](https://github.com/waht41/rejelly/pull/145))
+  - Bundle a single production React runtime and prebundle schema parsers to reduce startup overhead and prevent timing-buffer growth. ([#153](https://github.com/waht41/rejelly/pull/153))
+  - Show width-aware pending input previews instead of silently cropping submissions. ([#154](https://github.com/waht41/rejelly/pull/154))
+  - Bound transient frames during terminal resizing and keep the composer caret in sync. ([#157](https://github.com/waht41/rejelly/pull/157))
+  - Keep `/resume` choices visible and aligned with keyboard focus. ([#164](https://github.com/waht41/rejelly/pull/164))
+- ### Model and conversation runtime
+
+  - Keep interactive sessions open after interruptions and model failures. Use `/continue` to recover the original turn without increasing user-turn counts. ([#122](https://github.com/waht41/rejelly/pull/122), [#128](https://github.com/waht41/rejelly/pull/128), [#129](https://github.com/waht41/rejelly/pull/129))
+  - Streamline the coding agent prompt and clarify task scope and protection of existing work. ([#124](https://github.com/waht41/rejelly/pull/124))
+  - Preserve image metadata and frozen input origins across snapshots and continuation. ([#126](https://github.com/waht41/rejelly/pull/126))
+  - Retry transient failures before output from the latest checkpoint without rerunning completed tools. ([#127](https://github.com/waht41/rejelly/pull/127))
+  - Report the original message count after manual compaction and preserve pending retries and the latest committed context across model failures. ([#131](https://github.com/waht41/rejelly/pull/131), [#149](https://github.com/waht41/rejelly/pull/149))
+  - Use committed history and structured tool outcomes to avoid duplicate recovery prompts and warn about interrupted or uncertain tool results. ([#146](https://github.com/waht41/rejelly/pull/146), [#161](https://github.com/waht41/rejelly/pull/161))
+  - Persist bounded, credential-redacted model failure diagnostics in sessions without requiring a Review trace. ([#147](https://github.com/waht41/rejelly/pull/147))
+  - Allow five minutes for response headers and separately five minutes between protocol events so queued requests are not cancelled after 30 seconds. ([#151](https://github.com/waht41/rejelly/pull/151))
+- Updated dependencies:
+  - @rejelly/core@0.2.2
+  - @rejelly/adapter-mcp@0.2.1
+  - @rejelly/adapter-openai@0.2.2
+
 ## 0.3.0
 
 ### Minor Changes
