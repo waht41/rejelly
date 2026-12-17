@@ -1,5 +1,11 @@
 # @rejelly/core
 
+## 0.2.2
+
+### Patch Changes
+
+- Export the `TraceEventConverter` type from `@rejelly/core/debugger`. ([#136](https://github.com/waht41/rejelly/pull/136))
+
 ## 0.2.1
 
 ### Patch Changes
