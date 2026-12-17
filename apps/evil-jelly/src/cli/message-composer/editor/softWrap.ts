@@ -90,7 +90,8 @@ export function caretCell(
     if (cursor === end) {
       const next = rows[i + 1];
       const sharedSoftWrapBoundary = next?.start === end;
-      if (!sharedSoftWrapBoundary || affinity === "backward") {
+      // An empty continuation exists solely to hold the end-of-buffer caret.
+      if (!sharedSoftWrapBoundary || (affinity === "backward" && next.text !== "")) {
         return { row: i, col: stringWidth(row.text) };
       }
     }

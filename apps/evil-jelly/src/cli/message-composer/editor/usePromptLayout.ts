@@ -46,7 +46,14 @@ export function usePromptLayout({
   const rowRef = useRef<DOMElement>(null);
   const [, setMounted] = useState(false);
   const labelWidth = stringWidth(`${label || "❯"} `);
-  const rows = wrapRows(text, Math.max(1, columns - labelWidth));
+  const width = Math.max(1, columns - labelWidth);
+  const rows = wrapRows(text, width);
+  // A full final row has no cell left for the insertion point. Keep its
+  // continuation in the navigation model without adding a newline to the draft.
+  const last = rows.at(-1);
+  if (last && stringWidth(last.text) === width) {
+    rows.push({ text: "", start: text.length });
+  }
   const caret = caretCell(rows, cursor, caretAffinity);
   const visibleStart = Math.max(0, caret.row - Math.max(1, maxRows) + 1);
   const visibleRows = rows.slice(visibleStart, visibleStart + Math.max(1, maxRows));
