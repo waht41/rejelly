@@ -51,48 +51,82 @@ describe.runIf(supported)("model request compression", () => {
   it.each([
     "responses",
     "chat/completions",
-  ])("shares a nonce probe and compresses the first large %s requests", async (path) => {
+  ])("sends %s immediately while one shared probe is pending", async (path) => {
     const endpoint = `https://probe.test/${path}`;
-    const base = vi.fn<typeof fetch>().mockResolvedValue(new Response());
-    base.mockImplementationOnce(async (_, options) => {
-      const raw = zlib.zstdDecompressSync(options?.body as Buffer).toString();
-      const { model } = JSON.parse(raw);
-      return Response.json({ error: { message: `Unknown model ${model}` } }, { status: 400 });
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
     });
+    const base = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response())
+      .mockResolvedValueOnce(new Response())
+      .mockReturnValueOnce(pending);
     const send = createZstdFetch(base, "auto");
     await Promise.all([send(endpoint, init), send(endpoint, init)]);
     expect(base).toHaveBeenCalledTimes(3);
-    const raw = zlib.zstdDecompressSync(base.mock.calls[0]?.[1]?.body as Buffer).toString();
-    expect(raw).not.toContain(JSON.parse(raw).model);
+    expect(base.mock.calls[0]?.[1]).toBe(init);
+    expect(base.mock.calls[2]?.[1]).toBe(init);
+    const raw = zlib.zstdDecompressSync(base.mock.calls[1]?.[1]?.body as Buffer).toString();
+    const { model } = JSON.parse(raw);
+    expect(raw).not.toContain(model);
     expect(raw).not.toContain("中文");
-    for (const [, options] of base.mock.calls.slice(1)) {
-      expect(zlib.zstdDecompressSync(options?.body as Buffer).toString()).toBe(body);
+    finish(Response.json({ error: { message: `Unknown model ${model}` } }, { status: 400 }));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await send(endpoint, init);
+    expect(zlib.zstdDecompressSync(base.mock.calls[3]?.[1]?.body as Buffer).toString()).toBe(body);
+  });
+
+  it("retries a transient probe failure only on a large request after ten minutes", async () => {
+    const endpoint = "https://retry.test/v1/responses";
+    const base = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response())
+      .mockResolvedValueOnce(new Response())
+      .mockRejectedValueOnce(new Error("timeout"));
+    const send = createZstdFetch(base, "auto");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    try {
+      await send(endpoint, init);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      clock.mockReturnValue(599999);
+      await send(endpoint, init);
+      expect(base).toHaveBeenCalledTimes(3);
+      clock.mockReturnValue(600000);
+      await send(endpoint, init);
+      expect(base).toHaveBeenCalledTimes(5);
+    } finally {
+      clock.mockRestore();
     }
   });
 
-  it("backs off on inconclusive probes and expires both decisions", async () => {
+  it("keeps decisions for the process lifetime but learns from later declarations", async () => {
     const endpoint = "https://ttl.test/v1/responses";
     const ok = new Response(null, { headers: { "accept-encoding": "zstd" } });
     const base = vi.fn<typeof fetch>().mockResolvedValue(new Response());
     const send = createZstdFetch(base, "auto");
     const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
     try {
-      base.mockResolvedValueOnce(
-        Response.json({ error: { message: "invalid JSON" } }, { status: 400 }),
-      );
+      base
+        .mockResolvedValueOnce(new Response())
+        .mockResolvedValueOnce(
+          Response.json({ error: { message: "invalid JSON" } }, { status: 400 }),
+        );
       await send(endpoint, init);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      clock.mockReturnValue(86_400_000);
       await send(endpoint, init);
-      expect(base.mock.calls[1]?.[1]).toBe(init);
+      expect(base.mock.calls[0]?.[1]).toBe(init);
       expect(base.mock.calls[2]?.[1]).toBe(init);
-      clock.mockReturnValue(602000);
+      expect(base).toHaveBeenCalledTimes(3);
       base.mockResolvedValueOnce(ok);
       await send(endpoint, { ...init, body: "{}" });
       await send(endpoint, init);
       expect(base.mock.calls[4]?.[1]?.body).toBeInstanceOf(Buffer);
-      clock.mockReturnValue(4203000);
-      base.mockRejectedValueOnce(new Error("timeout"));
+      clock.mockReturnValue(200_000_000);
       await send(endpoint, init);
-      expect(base.mock.calls[6]?.[1]).toBe(init);
+      expect(base.mock.calls[5]?.[1]?.body).toBeInstanceOf(Buffer);
+      expect(base).toHaveBeenCalledTimes(6);
     } finally {
       clock.mockRestore();
     }

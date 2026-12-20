@@ -2,15 +2,8 @@ import { promisify } from "node:util";
 import zlib from "node:zlib";
 
 const MIN_BYTES = 32 * 1024;
-const capabilities = new Map<string, { supported: boolean; until: number }>();
-
-function remember(endpoint: string, supported: boolean) {
-  const now = Date.now();
-  for (const [key, entry] of capabilities) {
-    if (entry.until <= now) capabilities.delete(key);
-  }
-  capabilities.set(endpoint, { supported, until: now + (supported ? 60 : 10) * 60_000 });
-}
+type Capability = { supported: boolean; retryAt?: number; rejected?: boolean };
+const capabilities = new Map<string, Capability>();
 
 // Require explicit support; neither a wildcard nor response Content-Encoding is enough.
 function acceptsZstd(value: string): boolean {
@@ -24,7 +17,7 @@ function acceptsZstd(value: string): boolean {
   return found;
 }
 
-const probes = new Map<string, Promise<void>>();
+const probes = new Set<string>();
 
 async function probe(send: typeof fetch, url: URL, original: Headers, signal?: AbortSignal | null) {
   try {
@@ -61,13 +54,15 @@ async function probe(send: typeof fetch, url: URL, original: Headers, signal?: A
     });
     if (response.redirected || ![400, 404, 422].includes(response.status)) {
       await response.body?.cancel();
-      return false;
+      return response.status >= 500 || response.status === 408 || response.status === 429
+        ? ("retry" as const)
+        : false;
     }
     const data = (await response.json()) as { error?: { message?: unknown }; message?: unknown };
     const message = data?.error?.message ?? data?.message;
     return typeof message === "string" && message.includes(nonce);
-  } catch {
-    return false;
+  } catch (error) {
+    return error instanceof SyntaxError ? false : ("retry" as const);
   }
 }
 
@@ -103,28 +98,15 @@ export function createZstdFetch(
 
     const url = new URL(input);
     const endpoint = url.origin + url.pathname;
-    let cached = capabilities.get(endpoint);
+    const cached = capabilities.get(endpoint);
     const large = Buffer.byteLength(init.body) >= MIN_BYTES;
-    if (mode === "auto" && large && (!cached || cached.until <= Date.now())) {
-      init.signal?.throwIfAborted();
-      let pending = probes.get(endpoint);
-      if (!pending) {
-        const previous = cached;
-        pending = probe(baseFetch, url, headers, init.signal)
-          .then((supported) => {
-            if (capabilities.get(endpoint) === previous && !init.signal?.aborted) {
-              remember(endpoint, supported);
-            }
-          })
-          .finally(() => probes.delete(endpoint));
-        probes.set(endpoint, pending);
-      }
-      await pending;
-      init.signal?.throwIfAborted();
-      cached = capabilities.get(endpoint);
-    }
+    const discover =
+      mode === "auto" &&
+      large &&
+      (!cached || (cached.retryAt !== undefined && cached.retryAt <= Date.now()));
+    if (discover) init.signal?.throwIfAborted();
     let outgoing = init;
-    if (large && (mode === "zstd" || (cached?.supported && cached.until > Date.now()))) {
+    if (large && (mode === "zstd" || cached?.supported)) {
       init.signal?.throwIfAborted();
       const raw = Buffer.from(init.body);
       const compressed = await compress(raw);
@@ -136,14 +118,32 @@ export function createZstdFetch(
       }
     }
 
-    const response = await baseFetch(input, outgoing);
+    const real = baseFetch(input, outgoing);
+    if (discover && !probes.has(endpoint)) {
+      probes.add(endpoint);
+      void probe(baseFetch, url, headers, init.signal)
+        .then((supported) => {
+          if (capabilities.get(endpoint) === cached && !init.signal?.aborted) {
+            capabilities.set(
+              endpoint,
+              supported === "retry"
+                ? { supported: false, retryAt: Date.now() + 10 * 60_000 }
+                : { supported },
+            );
+          }
+        })
+        .finally(() => probes.delete(endpoint));
+    }
+    const response = await real;
     if (mode === "auto" && !response.redirected) {
       if (response.status === 415 && outgoing !== init) {
-        remember(endpoint, false);
-      } else if (response.ok && capabilities.get(endpoint) === cached) {
+        capabilities.set(endpoint, { supported: false, rejected: true });
+      } else if (response.ok) {
+        const current = capabilities.get(endpoint);
         const declaration = response.headers.get("accept-encoding");
-        if (declaration !== null && (!cached || cached.supported || cached.until <= Date.now())) {
-          remember(endpoint, acceptsZstd(declaration));
+        // A real compressed POST rejection overrides even a conflicting advertisement.
+        if (declaration !== null && !current?.rejected) {
+          capabilities.set(endpoint, { supported: acceptsZstd(declaration) });
         }
       }
     }
