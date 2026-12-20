@@ -60,6 +60,7 @@ function mountInkApp(control: InteractiveShellControl): Instance {
   const instance = render(
     React.createElement(Dashboard, {
       onCtrlCAbort: createCtrlCAbortHandler(control),
+      clearInk: () => instance.clear(),
     }),
     {
       exitOnCtrlC: false,
