@@ -184,10 +184,32 @@ async function confirmOutsideAccess(
   const accessLabel = readWrite ? "read/write" : "read";
   const menuOptions: DecisionOption[] = [
     { key: "y", label: "Allow once", value: "accept" },
-    { key: "s", label: "Allow for this session", value: "accept_session" },
-    { key: "A", label: "Always allow for this project", value: "accept_always" },
-    { key: "n", label: "Deny", value: "reject" },
+    {
+      key: "s",
+      label: params.repositoryRoot
+        ? "Allow this directory for this session"
+        : "Allow for this session",
+      value: "accept_session",
+    },
   ];
+  if (params.repositoryRoot) {
+    menuOptions.push({
+      key: "g",
+      label: "Allow this repository for this session",
+      value: "accept_repository",
+    });
+  }
+  menuOptions.push(
+    {
+      key: "A",
+      label: params.repositoryRoot
+        ? "Always allow this directory for this project"
+        : "Always allow for this project",
+      value: "accept_always",
+    },
+    { key: "n", label: "Deny", value: "reject" },
+  );
+  const repositoryLine = params.repositoryRoot ? `\nRepository: ${params.repositoryRoot}` : "";
   const targetLine =
     params.targetPath === params.grantRoot ? "" : `\nRequested path: ${params.targetPath}`;
   const description = readWrite
@@ -197,23 +219,25 @@ async function confirmOutsideAccess(
     .getState()
     .setPhase("awaiting_user", `outside ${params.access} → ${params.targetPath}`);
   const selected = await decision.requestChoice({
-    message: `Allow ${accessLabel} access outside this workspace?\n\nDirectory: ${params.grantRoot}${targetLine}\nSession and always grants include subdirectories.\n\n${description}`,
+    message: `Allow ${accessLabel} access outside this workspace?\n\nDirectory: ${params.grantRoot}${repositoryLine}${targetLine}\nSession and always grants include subdirectories.\n\n${description}`,
     options: menuOptions,
     cancelValue: "reject",
   });
   useOutputStore.getState().resumeWork("Running…");
-  if (["accept", "accept_session", "accept_always"].includes(selected)) {
+  const repository = selected === "accept_repository" && !!params.repositoryRoot;
+  if (repository || ["accept", "accept_session", "accept_always"].includes(selected)) {
     const scope =
       selected === "accept" ? "once" : selected === "accept_always" ? "always" : "session";
     attachToolApproval({
       mode: "manual",
       basis: `${scope} ${params.access} outside workspace`,
-      reason: params.grantRoot,
+      reason: repository ? params.repositoryRoot : params.grantRoot,
     });
     return {
       action: "accept",
       scope,
       fileAccess: readWrite ? "read-write" : "read",
+      ...(repository ? { repository: true as const } : {}),
     };
   }
   return { action: "reject" };

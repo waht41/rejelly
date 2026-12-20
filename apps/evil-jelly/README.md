@@ -787,6 +787,10 @@ Mixed batches still review workspace writes in Normal mode unless the workspace 
 allows them. Every external target must be covered; granting one directory never approves an
 uncovered target in the same batch. Applied diffs and approval reasons remain in tool observations.
 
+When the directory is below a Git worktree root, **Allow this repository for this session** (`g`)
+uses the displayed nearest worktree root for the requested access level. `s` and `A` still apply only
+to the displayed directory. If both roots coincide, use `s`; no duplicate option is shown.
+
 Session directory grants live only in the active session's memory. `/clear`, switching sessions,
 and restarting (including `--resume`) do not restore them. Session history is audit material, not a
 source of filesystem authority. Allow once never creates a directory grant, so a write may also

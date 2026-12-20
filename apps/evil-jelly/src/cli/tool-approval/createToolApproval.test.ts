@@ -65,6 +65,37 @@ describe("createToolApproval", () => {
     });
   });
 
+  it("offers a distinct session-only repository choice without changing directory shortcuts", async () => {
+    resetCliStores();
+    const pending = createToolApproval()({
+      type: "fs_outside_access",
+      access: "write",
+      targetPath: "repo/src/a.ts",
+      grantRoot: "repo/src",
+      repositoryRoot: "repo",
+    });
+    await flushMicrotasks();
+    const prompt = useDecisionStore.getState().decision;
+    expect(prompt).toMatchObject({
+      type: "choice",
+      message: expect.stringContaining("Directory: repo/src\nRepository: repo\n"),
+      options: [
+        { key: "y" },
+        { key: "s", value: "accept_session" },
+        { key: "g", value: "accept_repository" },
+        { key: "A", value: "accept_always" },
+        { key: "n" },
+      ],
+    });
+    useDecisionStore.getState().submitChoice("accept_repository");
+    await expect(pending).resolves.toEqual({
+      action: "accept",
+      scope: "session",
+      repository: true,
+      fileAccess: "read-write",
+    });
+  });
+
   it("denies outside access without repeating the requested directory", async () => {
     resetCliStores();
     const pending = createToolApproval()({

@@ -29,6 +29,7 @@ export interface FsOutsideAccessPayload {
   access: ExternalFileAccess;
   targetPath: string;
   grantRoot: string;
+  repositoryRoot?: string;
 }
 
 export interface ShellCommandPayload {
@@ -73,7 +74,12 @@ export type ToolConfirmationRequest =
   | McpCallConfirmationPayload;
 
 export type ToolConfirmationResult =
-  | { action: "accept"; scope?: "once" | "session" | "always"; fileAccess?: "read" | "read-write" }
+  | {
+      action: "accept";
+      scope?: "once" | "session" | "always";
+      fileAccess?: "read" | "read-write";
+      repository?: true;
+    }
   | { action: "reject" }
   | { action: "retry"; feedback: string }
   | { action: "edit"; modifiedContent: string };
