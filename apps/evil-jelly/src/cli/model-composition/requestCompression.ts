@@ -24,6 +24,53 @@ function acceptsZstd(value: string): boolean {
   return found;
 }
 
+const probes = new Map<string, Promise<void>>();
+
+async function probe(send: typeof fetch, url: URL, original: Headers, signal?: AbortSignal | null) {
+  try {
+    const nonce = crypto.randomUUID();
+    const model = `compression-probe-${nonce}`;
+    const payload = /\/responses\/?$/.test(url.pathname)
+      ? { model, input: "Hi", max_output_tokens: 16, store: false }
+      : { model, messages: [{ role: "user", content: "Hi" }], max_tokens: 1 };
+    // A raw body echo must not count as evidence of JSON parsing.
+    const escaped = Array.from(
+      nonce,
+      (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    ).join("");
+    const headers = new Headers({ "content-type": "application/json" });
+    for (const name of [
+      "authorization",
+      "api-key",
+      "x-api-key",
+      "openai-organization",
+      "openai-project",
+    ]) {
+      const value = original.get(name);
+      if (value) headers.set(name, value);
+    }
+    headers.set("accept", "application/json");
+    headers.set("content-encoding", "zstd");
+    const timeout = AbortSignal.timeout(3000);
+    const response = await send(url, {
+      method: "POST",
+      headers,
+      body: zlib.zstdCompressSync(Buffer.from(JSON.stringify(payload).replace(nonce, escaped))),
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    if (response.redirected || ![400, 404, 422].includes(response.status)) {
+      await response.body?.cancel();
+      return false;
+    }
+    const data = (await response.json()) as { error?: { message?: unknown }; message?: unknown };
+    const message = data?.error?.message ?? data?.message;
+    return typeof message === "string" && message.includes(nonce);
+  } catch {
+    return false;
+  }
+}
+
 /** Wrap only the model SDK's fetch, after it has serialized the final JSON payload. */
 export function createZstdFetch(
   baseFetch = globalThis.fetch,
@@ -56,10 +103,28 @@ export function createZstdFetch(
 
     const url = new URL(input);
     const endpoint = url.origin + url.pathname;
-    const cached = capabilities.get(endpoint);
-    const allowed = mode === "zstd" || (cached?.supported && cached.until > Date.now());
+    let cached = capabilities.get(endpoint);
+    const large = Buffer.byteLength(init.body) >= MIN_BYTES;
+    if (mode === "auto" && large && (!cached || cached.until <= Date.now())) {
+      init.signal?.throwIfAborted();
+      let pending = probes.get(endpoint);
+      if (!pending) {
+        const previous = cached;
+        pending = probe(baseFetch, url, headers, init.signal)
+          .then((supported) => {
+            if (capabilities.get(endpoint) === previous && !init.signal?.aborted) {
+              remember(endpoint, supported);
+            }
+          })
+          .finally(() => probes.delete(endpoint));
+        probes.set(endpoint, pending);
+      }
+      await pending;
+      init.signal?.throwIfAborted();
+      cached = capabilities.get(endpoint);
+    }
     let outgoing = init;
-    if (allowed && Buffer.byteLength(init.body) >= MIN_BYTES) {
+    if (large && (mode === "zstd" || (cached?.supported && cached.until > Date.now()))) {
       init.signal?.throwIfAborted();
       const raw = Buffer.from(init.body);
       const compressed = await compress(raw);

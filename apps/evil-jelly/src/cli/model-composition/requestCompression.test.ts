@@ -22,8 +22,8 @@ describe.runIf(supported)("model request compression", () => {
     const small = { ...init, body: "{}" };
     await send(endpoint, small);
     expect(base.mock.calls[0]?.[1]).toBe(small);
-    await send("https://auto.test/v1/chat/completions", init);
-    expect(base.mock.calls[1]?.[1]).toBe(init);
+    await send("https://auto.test/v1/chat/completions", small);
+    expect(base.mock.calls[1]?.[1]).toBe(small);
     base.mockResolvedValueOnce(new Response(null, { status: 415 }));
     expect((await send(`${endpoint}?v=2`, init)).status).toBe(415);
     expect(base.mock.calls[2]?.[1]?.body).toBeInstanceOf(Buffer);
@@ -43,32 +43,56 @@ describe.runIf(supported)("model request compression", () => {
     const response = new Response(null, { headers: { "accept-encoding": value } });
     const base = vi.fn<typeof fetch>().mockResolvedValue(response);
     const send = createZstdFetch(base, "auto");
-    await send(endpoint, init);
+    await send(endpoint, { ...init, body: "{}" });
     await send(endpoint, init);
     expect(base.mock.calls[1]?.[1]).toBe(init);
   });
 
-  it("expires positive and negative decisions and ignores missing declarations", async () => {
+  it.each([
+    "responses",
+    "chat/completions",
+  ])("shares a nonce probe and compresses the first large %s requests", async (path) => {
+    const endpoint = `https://probe.test/${path}`;
+    const base = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+    base.mockImplementationOnce(async (_, options) => {
+      const raw = zlib.zstdDecompressSync(options?.body as Buffer).toString();
+      const { model } = JSON.parse(raw);
+      return Response.json({ error: { message: `Unknown model ${model}` } }, { status: 400 });
+    });
+    const send = createZstdFetch(base, "auto");
+    await Promise.all([send(endpoint, init), send(endpoint, init)]);
+    expect(base).toHaveBeenCalledTimes(3);
+    const raw = zlib.zstdDecompressSync(base.mock.calls[0]?.[1]?.body as Buffer).toString();
+    expect(raw).not.toContain(JSON.parse(raw).model);
+    expect(raw).not.toContain("中文");
+    for (const [, options] of base.mock.calls.slice(1)) {
+      expect(zlib.zstdDecompressSync(options?.body as Buffer).toString()).toBe(body);
+    }
+  });
+
+  it("backs off on inconclusive probes and expires both decisions", async () => {
     const endpoint = "https://ttl.test/v1/responses";
     const ok = new Response(null, { headers: { "accept-encoding": "zstd" } });
-    const base = vi.fn<typeof fetch>().mockResolvedValue(ok);
+    const base = vi.fn<typeof fetch>().mockResolvedValue(new Response());
     const send = createZstdFetch(base, "auto");
     const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
     try {
-      base.mockResolvedValueOnce(new Response(null, { headers: { "content-encoding": "zstd" } }));
+      base.mockResolvedValueOnce(
+        Response.json({ error: { message: "invalid JSON" } }, { status: 400 }),
+      );
       await send(endpoint, init);
       await send(endpoint, init);
       expect(base.mock.calls[1]?.[1]).toBe(init);
-      clock.mockReturnValue(3602000);
-      base.mockResolvedValueOnce(new Response(null, { headers: { "accept-encoding": "gzip" } }));
-      await send(endpoint, init);
       expect(base.mock.calls[2]?.[1]).toBe(init);
+      clock.mockReturnValue(602000);
+      base.mockResolvedValueOnce(ok);
+      await send(endpoint, { ...init, body: "{}" });
       await send(endpoint, init);
+      expect(base.mock.calls[4]?.[1]?.body).toBeInstanceOf(Buffer);
       clock.mockReturnValue(4203000);
+      base.mockRejectedValueOnce(new Error("timeout"));
       await send(endpoint, init);
-      expect(base.mock.calls[4]?.[1]).toBe(init);
-      await send(endpoint, init);
-      expect(base.mock.calls[5]?.[1]?.body).toBeInstanceOf(Buffer);
+      expect(base.mock.calls[6]?.[1]).toBe(init);
     } finally {
       clock.mockRestore();
     }
