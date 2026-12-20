@@ -137,6 +137,7 @@ const ENV_VARS = {
   OPENAI_PROVIDER: str("openai"),
   /** Explicit model API protocol; never inferred from the model id or endpoint. */
   OPENAI_API_PROTOCOL: choice(["chat_completions", "responses"] as const, "chat_completions"),
+  OPENAI_REQUEST_COMPRESSION: choice(["auto", "off", "zstd"] as const, "auto"),
   /** Real model context window (tokens); drives /status display and auto-compaction. */
   OPENAI_CONTEXT_WINDOW: contextWindow(),
   /** Absolute auto-compact trigger budget (tokens); wins over the ratio below. */

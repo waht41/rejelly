@@ -10,6 +10,7 @@ import { env } from "../../shared/configuration/env";
 import { getBinding } from "../../shared/host/context";
 import { registerSessionModelConfiguration } from "../../shared/model/observation/modelConfiguration";
 import { withModelInputMetrics } from "../../shared/model/observation/modelInputMetrics";
+import { createZstdFetch } from "./requestCompression";
 import { type ConnectionRetryMode, type ModelRetryNotice, withRetry } from "./withRetry";
 
 export interface CreateOpenAIModelOptions {
@@ -74,6 +75,9 @@ export function createOpenAIModelFromEnv(options: CreateOpenAIModelOptions = {})
     baseURL,
     provider,
     apiKey,
+    ...(env.OPENAI_REQUEST_COMPRESSION !== "off"
+      ? { fetch: createZstdFetch(globalThis.fetch, env.OPENAI_REQUEST_COMPRESSION) }
+      : {}),
     // Evil owns model-call retries so one logical attempt cannot multiply with
     // the OpenAI SDK's default retries (and any retries performed by a gateway).
     // A gateway may wait for an upstream SSE event before sending response headers.
