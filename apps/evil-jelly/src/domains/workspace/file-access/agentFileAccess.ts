@@ -130,17 +130,33 @@ export class AgentFileAccess {
       // Another parallel tool may have obtained a session grant while this request was queued.
       const current = this.tryResolve(userPath, access, mode);
       if (current.ok || !current.approval) return current;
-      const decision = await confirm({ type: "fs_outside_access", ...current.approval });
+      const repositoryRoot = this.workspaceFiles.suggestRepositoryRoot(current.approval.grantRoot);
+      const decision = await confirm({
+        type: "fs_outside_access",
+        ...current.approval,
+        ...(repositoryRoot ? { repositoryRoot } : {}),
+      });
       if (decision.action !== "accept")
         return {
           ok: false,
           error: `Access outside workspace denied: ${current.approval.targetPath}`,
         };
-      const directory = resolveRealPath(current.approval.grantRoot);
+      let grantRoot = current.approval.grantRoot;
+      if (decision.repository) {
+        if (
+          decision.scope !== "session" ||
+          !repositoryRoot ||
+          this.workspaceFiles.suggestRepositoryRoot(grantRoot) !== repositoryRoot
+        ) {
+          return { ok: false, error: "Access denied: repository scope unavailable or changed." };
+        }
+        grantRoot = repositoryRoot;
+      }
+      const directory = resolveRealPath(grantRoot);
       const resolved = this.workspaceFiles.classifyPath(userPath);
       const error = this.workspaceFiles.agentPathError(resolved.abs, access.kind);
       const permission: FilePermission = {
-        directory: directory ?? current.approval.grantRoot,
+        directory: directory ?? grantRoot,
         access: decision.fileAccess ?? (access.kind === "write" ? "read-write" : "read"),
       };
       if (error || !directory || !grantCovers(permission, access.kind, resolved.abs)) {

@@ -345,6 +345,51 @@ describe("external workspace permissions", () => {
     }
   });
 
+  it.each([
+    "read",
+    "write",
+  ] as const)("limits repository %s grants to the nearest worktree and live session", async (kind) => {
+    const root = path.join(external, "nested");
+    const target = path.join(root, "src", "index.ts");
+    const sibling = path.join(root, "docs", "guide.md");
+    fs.mkdirSync(path.join(external, ".git"));
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(path.join(root, ".git"), "gitdir: ../.git/worktrees/nested\n");
+    const files = new WorkspaceFiles(project);
+    const access = new AgentFileAccess(files);
+    const confirm = vi.fn<ToolConfirmationHandler>(async () => ({
+      action: "accept",
+      scope: "session",
+      repository: true,
+    }));
+    expect((await access.resolve(target, { kind }, "normal", confirm)).ok).toBe(true);
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ repositoryRoot: fs.realpathSync.native(root) }),
+    );
+    expect(access.tryResolve(sibling, { kind: "read" }, "normal").ok).toBe(true);
+    expect(access.tryResolve(sibling, { kind: "write" }, "normal").ok).toBe(kind === "write");
+    expect(access.tryResolve(path.join(external, "other.md"), { kind: "read" }, "normal").ok).toBe(
+      false,
+    );
+    expect(new AgentFileAccess(files).tryResolve(sibling, { kind: "read" }, "normal").ok).toBe(
+      false,
+    );
+    expect(files.suggestRepositoryRoot(root)).toBeUndefined();
+  });
+
+  it("does not widen a repository grant when the nearest marker changes during approval", async () => {
+    const dir = path.join(external, "src");
+    fs.mkdirSync(dir);
+    fs.mkdirSync(path.join(external, ".git"));
+    const access = new AgentFileAccess(new WorkspaceFiles(project));
+    const result = await access.resolve(dir, { kind: "scan" }, "normal", async () => {
+      fs.mkdirSync(path.join(dir, ".git"));
+      return { action: "accept", scope: "session", repository: true };
+    });
+    expect(result.ok).toBe(false);
+    expect(access.tryResolve(dir, { kind: "scan" }, "normal").ok).toBe(false);
+  });
+
   it("fails closed when always cannot be saved, without leaving a session grant", async () => {
     const settingsPath = resolveUserSettingsPath();
     fs.mkdirSync(path.dirname(settingsPath), { recursive: true });

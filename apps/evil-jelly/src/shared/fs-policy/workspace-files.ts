@@ -181,6 +181,30 @@ export class WorkspaceFiles {
     };
   }
 
+  /** Walk up to the nearest worktree marker. Never follow a gitfile to its shared metadata. */
+  suggestRepositoryRoot(directory: string): string | undefined {
+    const real = resolveRealPath(directory);
+    if (!real || path.relative(real, directory) !== "") return undefined;
+    for (let root = real; root !== path.dirname(root); root = path.dirname(root)) {
+      const marker = path.join(root, ".git");
+      try {
+        const stat = fs.lstatSync(marker);
+        if (root === real) return undefined;
+        if (stat.isDirectory()) return root;
+        if (
+          stat.isFile() &&
+          stat.size <= 4096 &&
+          /^gitdir: \S/.test(fs.readFileSync(marker, "utf8"))
+        )
+          return root;
+        return undefined;
+      } catch (error) {
+        if (getErrnoCode(error) !== "ENOENT") return undefined;
+      }
+    }
+    return undefined;
+  }
+
   suggestContainingDirectory(targetPath: string): string {
     const abs = path.resolve(targetPath);
     try {
