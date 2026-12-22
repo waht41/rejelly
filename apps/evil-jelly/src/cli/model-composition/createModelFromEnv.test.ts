@@ -30,6 +30,7 @@ describe("createOpenAIModelFromEnv", () => {
     const mockedEnv = env as unknown as Record<string, unknown>;
     mockedEnv.OPENAI_API_PROTOCOL = "chat_completions";
     mockedEnv.OPENAI_REASONING_EFFORT = "";
+    mockedEnv.OPENAI_REQUEST_COMPRESSION = "auto";
   });
 
   it("keeps Chat Completions explicit and exposes its non-secret Session identity", () => {
@@ -50,6 +51,12 @@ describe("createOpenAIModelFromEnv", () => {
     });
   });
 
+  it("leaves SDK fetch untouched when disabled", () => {
+    (env as unknown as Record<string, unknown>).OPENAI_REQUEST_COMPRESSION = "off";
+    createOpenAIModelFromEnv();
+    expect(createOpenAIAdapter.mock.calls[0]?.[0]).not.toHaveProperty("fetch");
+  });
+
   it("maps reasoning effort to Responses parameters", () => {
     const mockedEnv = env as unknown as Record<string, unknown>;
     mockedEnv.OPENAI_API_PROTOCOL = "responses";
@@ -60,6 +67,7 @@ describe("createOpenAIModelFromEnv", () => {
     expect(createOpenAIAdapter).toHaveBeenCalledWith(
       expect.objectContaining({
         api: "responses",
+        fetch: expect.any(Function),
         requestOption: { maxRetries: 0, timeout: 300_000 },
         streamIdleTimeoutMs: 300_000,
         responseParams: { reasoning: { effort: "high" } },

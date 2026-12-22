@@ -12,7 +12,7 @@ import type {
   StreamEvent,
   TokenUsage,
 } from "@rejelly/core";
-import OpenAI from "openai";
+import OpenAI, { type ClientOptions } from "openai";
 import type {
   ChatCompletionChunk,
   ChatCompletionCreateParamsStreaming,
@@ -394,6 +394,8 @@ interface OpenAIAdapterBaseConfig {
   schemaMode?: SchemaMode;
   /** Optional cost calculator. If omitted, calculateCost returns an empty object. */
   calculateCost?: (usage: TokenUsage) => Record<string, number>;
+  /** Optional per-client HTTP transport. Defaults to the SDK's fetch implementation. */
+  fetch?: ClientOptions["fetch"];
   /** SDK request options. The adapter always owns the abort signal. */
   requestOption?: RequestOption;
   /** Maximum wait for each SDK protocol event after headers; unset adds no idle deadline. */
@@ -443,7 +445,7 @@ export function createOpenAIAdapter(config: OpenAIAdapterConfig): ModelAdapter {
     );
   }
 
-  const client = new OpenAI({ apiKey, baseURL });
+  const client = new OpenAI({ apiKey, baseURL, ...(config.fetch && { fetch: config.fetch }) });
 
   return {
     id: id ?? modelId,
