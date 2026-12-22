@@ -2,7 +2,15 @@
  * Ink UI: `<Static>` history + transient view + prompt + working stream.
  */
 
-import { Box, Text, useApp, useInput, useWindowSize } from "ink";
+import {
+  Box,
+  Text,
+  useApp,
+  useInput,
+  useIsScreenReaderEnabled,
+  useStdout,
+  useWindowSize,
+} from "ink";
 import { useEffect, useInsertionEffect, useMemo, useState } from "react";
 import type { ActiveSchedulePresentation } from "../../shared/host/presentationBindings";
 import { textPromptInput } from "../../shared/model/prompt/promptInput";
@@ -147,9 +155,10 @@ function PendingSubmissionList({
 
 export interface DashboardProps {
   onCtrlCAbort: CtrlCAbortHandler;
+  clearInk: () => void;
 }
 
-export function Dashboard({ onCtrlCAbort }: DashboardProps) {
+export function Dashboard({ onCtrlCAbort, clearInk }: DashboardProps) {
   const { columns, rows } = useWindowSize();
   const history = useOutputStore((s) => s.history);
   const pendingInput = useOutputStore((s) => s.pendingInput);
@@ -182,6 +191,32 @@ export function Dashboard({ onCtrlCAbort }: DashboardProps) {
     getPendingSubmissions(),
   );
 
+  // Static cannot reflow committed lines. Remount only history once the primary
+  // width settles; keep the composer live and replace old scrollback on replay.
+  const { stdout, write } = useStdout();
+  const screenReader = useIsScreenReaderEnabled();
+  const [replay, setReplay] = useState({ columns, skip: clearedStaticTurns.length });
+  useEffect(() => {
+    if (overlayOpen || screenReader || !stdout.isTTY || columns === replay.columns) return;
+    const timer = setTimeout(() => {
+      // Forget Ink's static backlog before purging the terminal's copy. Use
+      // Ink's writer so the live frame is restored even with empty history.
+      clearInk();
+      write("\u001b[r\u001b[0m\u001b[H\u001b[2J\u001b[3J\u001b[H");
+      setReplay({ columns, skip: clearedStaticTurns.length });
+    }, 75);
+    return () => clearTimeout(timer);
+  }, [
+    columns,
+    replay.columns,
+    overlayOpen,
+    screenReader,
+    stdout,
+    write,
+    clearInk,
+    clearedStaticTurns.length,
+  ]);
+
   // Ink's <Static> counts flushed items in instance state, so its items array must only grow
   // while mounted. `/clear` moves wiped turns into clearedStaticTurns (an already-flushed
   // prefix) instead of shrinking, so the post-clear banner/summary still get flushed; the
@@ -190,10 +225,12 @@ export function Dashboard({ onCtrlCAbort }: DashboardProps) {
     const committed = pendingInput ? history.slice(0, pendingInput.historyIndex) : history;
     return {
       staticTurns:
-        clearedStaticTurns.length === 0 ? committed : [...clearedStaticTurns, ...committed],
+        clearedStaticTurns.length === replay.skip
+          ? committed
+          : [...clearedStaticTurns.slice(replay.skip), ...committed],
       pendingTurns: pendingInput ? history.slice(pendingInput.historyIndex) : [],
     };
-  }, [clearedStaticTurns, history, pendingInput]);
+  }, [clearedStaticTurns, history, pendingInput, replay.skip]);
   // Keep the shared tool tail modest; the parent layout also bounds the complete
   // dynamic frame, including tool headlines, approvals, and prompt chrome.
   const toolTailRows = Math.max(0, Math.min(TOOL_TAIL_MAX_ROWS, Math.floor(rows / 4)));
@@ -227,7 +264,12 @@ export function Dashboard({ onCtrlCAbort }: DashboardProps) {
   // the new suffix on return. Agent execution and transcript archives keep updating.
   return (
     <>
-      <StaticHistory turns={staticTurns} columns={columns} paused={overlayOpen} />
+      <StaticHistory
+        key={replay.columns}
+        turns={staticTurns}
+        columns={columns}
+        paused={overlayOpen}
+      />
 
       {transcriptOpen ? <ToolTranscriptOverlay /> : null}
       {answerOpen ? <AnswerTranscriptOverlay copyText={copyTextToClipboard} /> : null}

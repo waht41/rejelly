@@ -100,7 +100,11 @@ function mountDashboard(
   interactive = false,
   options: { interactive?: boolean; isScreenReaderEnabled?: boolean } = {},
 ): void {
-  instance = render(createElement(Dashboard, { onCtrlCAbort: vi.fn() }), {
+  const dashboard = createElement(Dashboard, {
+    onCtrlCAbort: vi.fn(),
+    clearInk: () => instance!.clear(),
+  });
+  instance = render(dashboard, {
     stdin: stdin as unknown as NodeJS.ReadStream,
     stdout: stdout as unknown as NodeJS.WriteStream,
     stderr: new PassThrough() as unknown as NodeJS.WriteStream,
@@ -584,6 +588,26 @@ it("reads full questions and answers with independent paging, search, and copy",
   expect(copy).toHaveBeenLastCalledWith(answer);
 });
 
+it("purges scrollback before replaying only current history after a width change", async () => {
+  const store = useOutputStore.getState();
+  store.logAssistant("Discarded sentinel");
+  mountDashboard(true);
+  await vi.waitFor(() => expect(output).toContain("Discarded sentinel"));
+  store.clearHistory();
+  store.logAssistant("Current sentinel");
+  await vi.waitFor(() => expect(output).toContain("Current sentinel"));
+  const start = rawOutput.length;
+  stdout.columns = 60;
+  stdout.emit("resize");
+  await vi.waitFor(() => {
+    const repaint = rawOutput.slice(start);
+    const parts = repaint.split("\u001b[2J\u001b[3J\u001b[H");
+    expect(parts).toHaveLength(2);
+    expect(stripAnsi(parts[1]!)).toContain("Current sentinel");
+  });
+  expect(stripAnsi(rawOutput.slice(start))).not.toContain("Discarded sentinel");
+});
+
 it("stretches the fresh composer divider to terminal width across resize and reader close", async () => {
   mountDashboard();
   const dividerWidth = () =>
@@ -657,6 +681,8 @@ it.each([
     );
   await vi.waitFor(() => expect(output).toContain("Tool output 19"));
   await instance!.waitUntilRenderFlush();
+  // Streaming and tool updates must not purge scrollback; width changes may.
+  expect(rawOutput).not.toContain("\u001b[3J");
   for (const [columns, rows] of [
     [100, 10],
     [40, 10],
@@ -693,7 +719,6 @@ it.each([
     }
   }
   if (interactive) expect(frames.some((frame) => frame.caret)).toBe(true);
-  expect(rawOutput).not.toContain("\u001b[3J");
 });
 
 it("keeps a long editable draft visible around the caret without truncating submission", async () => {
