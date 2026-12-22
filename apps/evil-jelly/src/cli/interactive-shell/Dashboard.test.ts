@@ -681,6 +681,8 @@ it.each([
     );
   await vi.waitFor(() => expect(output).toContain("Tool output 19"));
   await instance!.waitUntilRenderFlush();
+  // Streaming and tool updates must not purge scrollback; width changes may.
+  expect(rawOutput).not.toContain("\u001b[3J");
   for (const [columns, rows] of [
     [100, 10],
     [40, 10],
@@ -717,7 +719,6 @@ it.each([
     }
   }
   if (interactive) expect(frames.some((frame) => frame.caret)).toBe(true);
-  expect(rawOutput).not.toContain("\u001b[3J");
 });
 
 it("keeps a long editable draft visible around the caret without truncating submission", async () => {
