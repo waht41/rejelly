@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -240,7 +241,10 @@ async function executePngClipboardCommand(
     // stderr can arrive in the console code page (e.g. GBK), which decodes to
     // U+FFFD and control bytes that corrupt terminal rendering — sanitize and
     // collapse it to a single tidy line before surfacing it.
-    const raw = maybe.stderr?.trim() || maybe.message || "Failed to read clipboard image.";
+    // execFile's message includes the entire inline script, even on timeout.
+    const raw = (error as { killed?: boolean }).killed
+      ? "Clipboard image read timed out. Try pasting again."
+      : maybe.stderr?.trim() || "Failed to read clipboard image.";
     const message = raw.split(/\s+/).join(" ");
     const sanitizedMessage = stripTerminalErrorNoise(message).trim();
     return {
@@ -251,13 +255,52 @@ async function executePngClipboardCommand(
   }
 }
 
+interface WindowsClipboard {
+  hasFiles(): boolean;
+  hasImage(): boolean;
+  getImageBase64(): Promise<string>;
+}
+
+// Load only on paste. The platform-specific optional package is a CommonJS .node binary.
+function loadWindowsClipboard(): WindowsClipboard {
+  return createRequire(import.meta.url)("@crosscopy/clipboard-win32-x64-msvc");
+}
+
+export async function saveWindowsClipboardImage(
+  imagePath: string,
+  load = loadWindowsClipboard,
+  fallback = () => executePngClipboardCommand(buildWindowsCommand(imagePath), imagePath),
+): Promise<ClipboardImageResult> {
+  let png: Buffer;
+  try {
+    const clipboard = load();
+    // Explorer can offer a thumbnail alongside the original. Keep the file decoder in charge.
+    if (clipboard.hasFiles()) return fallback();
+    if (!clipboard.hasImage()) {
+      return { ok: false, reason: "empty", message: "Clipboard does not contain an image." };
+    }
+    png = Buffer.from(await clipboard.getImageBase64(), "base64");
+    if (!png.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) return fallback();
+  } catch {
+    // Unsupported architectures, omitted optional dependencies, or a transient clipboard lock.
+    return fallback();
+  }
+  try {
+    await fs.writeFile(imagePath, png);
+    return { ok: true, path: imagePath, mimeType: "image/png" };
+  } catch {
+    await fs.unlink(imagePath).catch(() => undefined);
+    return { ok: false, reason: "failed", message: "Failed to save clipboard image." };
+  }
+}
+
 export async function saveClipboardImage(): Promise<ClipboardImageResult> {
   const dir = CLIPBOARD_IMAGE_DIRECTORY;
   const imagePath = clipboardImagePath(dir);
   await fs.mkdir(dir, { recursive: true });
 
   if (process.platform === "win32") {
-    return executePngClipboardCommand(buildWindowsCommand(imagePath), imagePath);
+    return saveWindowsClipboardImage(imagePath);
   }
   if (process.platform === "darwin") {
     return executePngClipboardCommand(buildMacCommand(imagePath), imagePath);
