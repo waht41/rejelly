@@ -117,7 +117,7 @@ function appendVisualLines(
   const width = Math.max(1, columns);
   const rawLines = text.split("\n");
   for (const [rawLineIndex, rawLine] of rawLines.entries()) {
-    const line = rawLine || " ";
+    const line = rawLine.replaceAll("\t", "  ") || " ";
     if (line.length <= width) {
       target.push({
         text: line,

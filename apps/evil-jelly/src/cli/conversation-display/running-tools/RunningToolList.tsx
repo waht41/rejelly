@@ -72,7 +72,8 @@ export function RunningToolList({
                 </Box>
               ) : null}
               <Text dimColor wrap="truncate-end">
-                {row.text}
+                {/* Terminal tab stops would expand after Ink measures and truncates the row. */}
+                {row.text.replaceAll("\t", "  ")}
               </Text>
             </Box>
           ))}

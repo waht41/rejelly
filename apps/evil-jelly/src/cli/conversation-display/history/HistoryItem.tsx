@@ -204,7 +204,7 @@ export function HistoryItem({
               // count"; a 500-char JSON line wrapping into six rows breaks that
               // promise as thoroughly as showing all of them would.
               <Text key={index} dimColor wrap="truncate-end">
-                {line}
+                {line.replaceAll("\t", "  ")}
               </Text>
             ))}
           </Box>
