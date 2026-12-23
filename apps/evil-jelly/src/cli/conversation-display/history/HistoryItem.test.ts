@@ -302,11 +302,11 @@ describe("HistoryItem tool headline", () => {
 
   it("gives each preview line one row and keeps the count line", () => {
     const lines = renderTurn(
-      toolTurn("[Tools] run_command → ls", `${"j".repeat(300)}\nshort`, "a\nb\nc\nd"),
+      toolTurn("[Tools] run_command → ls", `1\t04:47:50\t${"j".repeat(300)}\nshort`, "a\nb\nc\nd"),
     );
 
     expect(lines).toHaveLength(4);
-    expect(lines[1]).toMatch(/^ {2}j+…$/);
+    expect(lines[1]).toMatch(/^ {2}1 {2}04:47:50 {2}j+…$/);
     expect(lines[2]).toBe("  short");
     expect(lines[3]).toBe("  … (+2 lines, #3)");
   });
