@@ -166,7 +166,7 @@ function functionOutputContent(
 export function toOpenAIResponseInput(
   messages: Message[],
   identity: ResponsesIdentity,
-): { instructions?: string; input: ResponseInputItem[] } {
+): { input: ResponseInputItem[] } {
   const instructions: string[] = [];
   const input: ResponseInputItem[] = [];
 
@@ -211,10 +211,11 @@ export function toOpenAIResponseInput(
     input.push({ role: "user", content: inputContent(message.content) } satisfies EasyInputMessage);
   }
 
-  return {
-    ...(instructions.length > 0 && { instructions: instructions.join("\n\n") }),
-    input,
-  };
+  // Keep instructions in the cacheable input prefix rather than the top-level field.
+  if (instructions.length > 0) {
+    input.unshift({ role: "developer", content: instructions.join("\n\n") });
+  }
+  return { input };
 }
 
 function toOpenAIResponseTools(tools: ToolDefinition[]): FunctionTool[] {
@@ -367,7 +368,8 @@ export async function* streamResponses(
   assertStatelessParams(params);
   params.store = false;
   params.include = [...new Set([...(params.include ?? []), REQUIRED_INCLUDE])];
-  params.instructions = converted.instructions;
+  // Do not let additionalOptions inject a second copy outside the input prefix.
+  delete params.instructions;
   if (schema && schemaMode === "json_schema") {
     params.text = {
       ...params.text,

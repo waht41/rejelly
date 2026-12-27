@@ -358,6 +358,30 @@ describe("OpenAI Responses adapter", () => {
     });
   });
 
+  it("keeps system instructions together at the front of the input across turns", () => {
+    const identity = { endpoint: "https://mock.test/v1" };
+    expect(
+      toOpenAIResponseInput(
+        [
+          { role: "system", content: "first" },
+          { role: "user", content: "question" },
+          { role: "system", content: "second" },
+          { role: "assistant", content: "answer" },
+        ],
+        identity,
+      ),
+    ).toEqual({
+      input: [
+        { role: "developer", content: "first\n\nsecond" },
+        { role: "user", content: [{ type: "input_text", text: "question" }] },
+        { role: "assistant", content: "answer" },
+      ],
+    });
+    expect(toOpenAIResponseInput([{ role: "system", content: "" }], identity)).toEqual({
+      input: [],
+    });
+  });
+
   it("maps schema, function tools, tool choice, images, and system instructions", async () => {
     mocks.create.mockImplementation(() =>
       events({ type: "response.completed", response: response(), sequence_number: 1 }),
@@ -409,8 +433,8 @@ describe("OpenAI Responses adapter", () => {
       // drain
     }
 
+    expect(mocks.create.mock.calls[0][0]).not.toHaveProperty("instructions");
     expect(mocks.create.mock.calls[0][0]).toMatchObject({
-      instructions: "be precise",
       text: { format: { type: "json_schema", name: "response", schema, strict: true } },
       tools: [
         { type: "function", name: "lookup", description: "Lookup", strict: false },
@@ -418,6 +442,7 @@ describe("OpenAI Responses adapter", () => {
       ],
       tool_choice: { type: "function", name: "lookup" },
       input: [
+        { role: "developer", content: "be precise" },
         {
           role: "user",
           content: [
