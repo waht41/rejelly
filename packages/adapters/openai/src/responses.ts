@@ -166,7 +166,11 @@ function functionOutputContent(
 export function toOpenAIResponseInput(
   messages: Message[],
   identity: ResponsesIdentity,
-): { input: ResponseInputItem[] } {
+): {
+  /** @deprecated Always undefined. System instructions are now the first developer message in `input`. */
+  instructions?: string;
+  input: ResponseInputItem[];
+} {
   const instructions: string[] = [];
   const input: ResponseInputItem[] = [];
 
