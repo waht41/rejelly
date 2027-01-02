@@ -36,6 +36,8 @@ describe("stream window measurement", () => {
       "",
       "- list item that wraps around",
       "",
+      "  > 123456789012345678901",
+      "",
       "> quoted line that also wraps",
       "",
       "| Name | Count |",

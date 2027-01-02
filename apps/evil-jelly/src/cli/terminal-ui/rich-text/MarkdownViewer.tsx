@@ -233,6 +233,14 @@ function QuoteLine({ depth, children }: { depth: number; children: ReactNode }) 
   return content;
 }
 
+function renderQuoteLines(lines: Extract<MarkdownBlock, { type: "quote" }>["lines"], key: string) {
+  return lines.map((line, index) => (
+    <QuoteLine key={`${key}-${index}`} depth={line.depth}>
+      {line.nodes.length > 0 ? renderInlineNodes(line.nodes, `${key}-${index}`) : " "}
+    </QuoteLine>
+  ));
+}
+
 function countOccurrences(text: string, character: string): number {
   let total = 0;
   for (const candidate of text) {
@@ -731,30 +739,36 @@ export function MarkdownViewer({ text, columns }: { text: string; columns: numbe
               {block.items.map((item, itemIndex) => {
                 const itemKey = `${key}-${itemIndex}`;
                 const prefix = markdownListItemPrefix(item);
-                return (
-                  <Box key={itemKey} flexDirection="column">
-                    <Box paddingLeft={markdownListItemIndent(item)}>
-                      {/* flexShrink={0}: once the row is width-constrained, Yoga resolves an
-                          over-wide line by squeezing this marker instead of wrapping the text,
-                          which silently eats the space after "1." and misaligns the item. */}
-                      <Box flexShrink={0}>
-                        <Text color="cyan">{prefix}</Text>
-                      </Box>
-                      <Text wrap="wrap">{renderInlineNodes(item.nodes, itemKey)}</Text>
-                    </Box>
-                    {item.codeBlocks.map((codeBlock, codeIndex) => (
-                      <Box
-                        key={`${itemKey}-code-${codeIndex}`}
-                        paddingLeft={markdownListItemIndent(item) + terminalCellWidth(prefix)}
-                      >
+                const indent = markdownListItemIndent(item);
+                if (item.type !== "item") {
+                  return (
+                    <Box
+                      key={itemKey}
+                      flexDirection="column"
+                      paddingLeft={indent + terminalCellWidth(prefix)}
+                    >
+                      {item.type === "quote" ? (
+                        renderQuoteLines(item.lines, itemKey)
+                      ) : item.type === "code" ? (
                         <MarkdownCodeBlock
-                          lines={codeBlock.lines}
-                          language={codeBlock.language}
+                          lines={item.lines}
+                          language={item.language}
                           marginTop={1}
-                          keyPrefix={`${itemKey}-code-${codeIndex}`}
+                          keyPrefix={itemKey}
                         />
-                      </Box>
-                    ))}
+                      ) : (
+                        <Text wrap="wrap">{renderInlineNodes(item.nodes, itemKey)}</Text>
+                      )}
+                    </Box>
+                  );
+                }
+                return (
+                  <Box key={itemKey} paddingLeft={indent}>
+                    {/* Keep the marker's trailing space when Yoga wraps the item text. */}
+                    <Box flexShrink={0}>
+                      <Text color="cyan">{prefix}</Text>
+                    </Box>
+                    <Text wrap="wrap">{renderInlineNodes(item.nodes, itemKey)}</Text>
                   </Box>
                 );
               })}
@@ -808,13 +822,7 @@ export function MarkdownViewer({ text, columns }: { text: string; columns: numbe
         if (block.type === "quote") {
           return (
             <Box key={key} flexDirection="column" marginTop={index === 0 ? 0 : 1} paddingLeft={1}>
-              {block.lines.map((line, lineIndex) => (
-                <QuoteLine key={`${key}-${lineIndex}`} depth={line.depth}>
-                  {line.nodes.length > 0
-                    ? renderInlineNodes(line.nodes, `${key}-${lineIndex}`)
-                    : " "}
-                </QuoteLine>
-              ))}
+              {renderQuoteLines(block.lines, key)}
             </Box>
           );
         }
