@@ -38,6 +38,10 @@ import {
   resetInterruptibleTaskStack,
 } from "../../../shared/task-interruption/taskStack";
 import { buildAnswerTranscript } from "../../conversation-display/answer-transcript/projection";
+import {
+  createStatusBindings,
+  useSessionStatus,
+} from "../../conversation-display/session-summary/statusStore";
 import { withRetry } from "../../model-composition/withRetry";
 import { buildSessionResumeSeed } from "./resume";
 import { createInteractiveRunControl } from "./runControl";
@@ -195,6 +199,63 @@ describe("non-TTY session lifecycle", () => {
     await expect(fs.access(directory)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("separates live context, latest turn and manual compression usage", async () => {
+    const model = createMockModel();
+    model.sequence([
+      {
+        type: "tool_calls",
+        calls: [{ id: "list", name: "list_directory", arguments: { dirPath: "." } }],
+        usage: { promptTokens: 10000, completionTokens: 10, totalTokens: 10010 },
+      },
+      {
+        type: "text",
+        content: "Done",
+        usage: {
+          promptTokens: 12345,
+          completionTokens: 8,
+          totalTokens: 12353,
+          details: { reasoningTokens: 7 },
+        },
+      },
+      {
+        type: "text",
+        content: "Summary",
+        usage: { promptTokens: 13000, completionTokens: 2, totalTokens: 13002 },
+      },
+    ]);
+    const bindings = createMemoryBindings(["Inspect", "/status", "/compress", "/exit"]);
+    const status = createStatusBindings({ version: "test", profile: "test", review: false });
+    bindings.status = status;
+    const opened: ReturnType<typeof useSessionStatus.getState>[] = [];
+    const unsubscribe = useSessionStatus.subscribe((state, previous) => {
+      if (state.open && !previous.open) opened.push(state);
+    });
+    try {
+      await runEvilJellyHost(bindings, {
+        runControl: createInteractiveRunControl(),
+        model: model.adapter,
+        isolateSessionState: true,
+      });
+      const context = opened[0]!.context!;
+      expect(context.used).toBe(12346);
+      expect(context.task.get("Tool calls")).toBeGreaterThan(0);
+      expect(context.task.get("Assistant")).toBeGreaterThan(0);
+      expect(context.baseTokens + context.taskTokens + context.unattributed).toBe(context.used);
+      expect(opened[0]?.context?.results.get("list_directory")).toBeGreaterThan(0);
+      expect(opened[0]?.context?.schemas?.has("read_file")).toBe(true);
+      const state = useSessionStatus.getState();
+      expect(state.turn).toMatchObject({ callCount: 2, promptTokens: 22345, reasoningTokens: 7 });
+      expect(state.last?.promptTokens).toBe(13000);
+      expect(state.session?.budget.promptTokens).toBe(35345);
+      expect(state.compactions).toBe(1);
+      expect(state.context?.task.has("Summary")).toBe(true);
+      expect(state.context?.results.size).toBe(0);
+    } finally {
+      unsubscribe();
+      status.reset("cleanup");
+    }
+  });
+
   it("persists a tool turn, manual compaction, resume, and a continued turn", async () => {
     const firstModel = createMockModel();
     firstModel.sequence([
@@ -289,15 +350,47 @@ describe("non-TTY session lifecycle", () => {
       },
     ]);
 
-    await runEvilJellyHost(createMemoryBindings(["Continue from the inspection", "/exit"]), {
-      runControl: createInteractiveRunControl(),
-      model: secondModel.adapter,
-      sessionId: "lifecycle",
-      sessionStartMode: "resumed",
-      seedContext: firstResume?.messages,
-      seedBudget: firstResume?.meta.budget,
-      session: { enabled: true, appVersion: "1.0.0", sessionsRoot },
+    const resumedBindings = createMemoryBindings([
+      "/status",
+      "Continue from the inspection",
+      "/exit",
+    ]);
+    const status = createStatusBindings({ version: "test", profile: "test", review: false });
+    resumedBindings.status = status;
+    const opened: ReturnType<typeof useSessionStatus.getState>[] = [];
+    const unsubscribe = useSessionStatus.subscribe((state, previous) => {
+      if (state.open && !previous.open) opened.push(state);
     });
+    try {
+      await runEvilJellyHost(resumedBindings, {
+        runControl: createInteractiveRunControl(),
+        model: secondModel.adapter,
+        sessionId: "lifecycle",
+        sessionStartMode: "resumed",
+        seedContext: firstResume?.messages,
+        seedBudget: firstResume?.meta.budget,
+        seedRecentUsage: buildSessionResumeSeed(firstResume!).recentUsage,
+        session: { enabled: true, appVersion: "1.0.0", sessionsRoot },
+      });
+      const restored = opened[0]!.context!;
+      expect(restored.schemas?.has("read_file")).toBe(true);
+      expect(restored.base.get("System")).toBeGreaterThan(0);
+      expect(restored.base.get("Tool definitions")).toBeGreaterThan(0);
+      expect(restored.task.get("Summary")).toBeGreaterThan(0);
+      expect(secondModel.calls.count()).toBe(1);
+      expect(opened[0]?.last).toMatchObject({ promptTokens: 20, totalTokens: 24, callCount: 1 });
+      expect(opened[0]?.turn).toMatchObject({
+        promptTokens: 25,
+        totalTokens: 30,
+        cacheReadTokens: 3,
+        callCount: 2,
+      });
+      expect(opened[0]?.session?.budget.totalTokens).toBe(54);
+      expect(useSessionStatus.getState().turn?.totalTokens).toBe(35);
+    } finally {
+      unsubscribe();
+      status.reset("cleanup");
+    }
 
     const finalResume = await resumeSession(workspaceRoot, "lifecycle", {
       originator: "evil-jelly-cli",

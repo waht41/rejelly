@@ -91,6 +91,10 @@ class CompactionController {
       : estimateMessagesTokens(messages);
   }
 
+  publishContext(messages: Message[], tools?: readonly ToolDefinition[]): void {
+    this.config?.onContext?.({ messages, tools, anchor: this.#tokenAnchor });
+  }
+
   observePromptUsage(messages: Message[], promptTokens: number): void {
     if (promptTokens <= 0) {
       return;
@@ -229,6 +233,7 @@ export async function runResilientToolCallLoopPolicy<T = unknown>(
         messages: compaction.messages(deltaMessages),
         tools: [...dispatchTools],
       });
+      compaction.publishContext(dispatchRuntime.messages, dispatchTools);
       const usageRevisionBefore = snapshot.promptTokenUsage?.read()?.revision ?? 0;
       let result: LoopTurnResult;
       try {
@@ -265,6 +270,8 @@ export async function runResilientToolCallLoopPolicy<T = unknown>(
       if (result.deltaMessages.length > 0) snapshot.onTurnProgress?.("model_output");
       if (result.kind !== "content") snapshot.onTurnProgress?.("tool_requested");
       deltaMessages.push(...result.deltaMessages);
+      if (snapshot.compaction?.onContext)
+        compaction.publishContext(compaction.messages(deltaMessages));
       if (snapshot.sessionRecorder && snapshot.turnId) {
         await snapshot.sessionRecorder.recordMessages(
           snapshot.turnId,

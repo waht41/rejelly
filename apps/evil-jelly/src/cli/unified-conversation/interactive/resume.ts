@@ -85,6 +85,7 @@ export interface SessionResumeSeed {
   totalTurns: number;
   budget: SessionBudget | undefined;
   contextTokenAnchor?: SessionContextTokenAnchor;
+  recentUsage?: SessionRecord["recentUsage"];
   mcp: SessionMcpState;
   recovery?: TurnRecoveryState;
   warnings?: string[];
@@ -177,6 +178,7 @@ export function buildSessionResumeSeed(record: SessionRecord): SessionResumeSeed
     ...legacy,
     ...(record.transcript ? { transcript: record.transcript } : {}),
     ...(record.contextTokenAnchor ? { contextTokenAnchor: record.contextTokenAnchor } : {}),
+    ...(record.recentUsage ? { recentUsage: record.recentUsage } : {}),
     ...(record.warnings ? { warnings: record.warnings } : {}),
     ...(record.recovery
       ? {

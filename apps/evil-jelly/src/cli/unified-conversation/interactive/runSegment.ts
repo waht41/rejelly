@@ -1,3 +1,4 @@
+import type { RecentUsage } from "../../../shared/session/recentUsage";
 /** Runs one interactive Unified session segment under @rejelly/core. */
 
 import { OPENAI_CHAT_STATE_KIND, OPENAI_RESPONSES_STATE_KIND } from "@rejelly/adapter-openai";
@@ -63,6 +64,7 @@ export interface RunEvilJellyHostOptions {
   seedContext?: Message[];
   /** Cumulative usage carried back from a resumed session, used as the /status base. */
   seedBudget?: SessionBudget;
+  seedRecentUsage?: RecentUsage;
   /** Provider-token anchor proven to describe a prefix of seedContext. */
   seedContextTokenAnchor?: SessionContextTokenAnchor;
   /** Session MCP state recovered independently of compacted model history. */
@@ -252,6 +254,7 @@ export async function runEvilJellyHost(
           traceId,
           seedContext: preparedSeedContext,
           seedBudget,
+          seedRecentUsage: options.seedRecentUsage,
           seedContextTokenAnchor: options.seedContextTokenAnchor,
           seedMcpState: options.seedMcpState,
           seedRecovery: options.seedRecovery,

@@ -9,6 +9,7 @@ import { isSkillsLocalCommand } from "./skillsCommands";
 
 export interface ActiveTurnCommandPorts {
   showStatus: () => void;
+  immediateStatus?: boolean;
   handleSkills: (commandText: string) => Promise<void>;
   handleMemory: (commandText: string) => Promise<void>;
   handleMcp: (commandText: string) => Promise<void>;
@@ -41,6 +42,10 @@ export function createActiveTurnCommands(ports: ActiveTurnCommandPorts): ActiveT
     handle: (commandText) => {
       const normalized = commandText.trim().toLowerCase();
       if (normalized === "/status") {
+        if (ports.immediateStatus) {
+          ports.showStatus();
+          return true;
+        }
         if (statusPending) return true;
 
         statusPending = true;

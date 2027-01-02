@@ -1,3 +1,4 @@
+import type { RecentUsage } from "../../shared/session/recentUsage";
 /** CLI application router for one interactive conversation session. */
 
 import { createAgent, expectResource, isAbortError, type Message, reborn } from "@rejelly/core";
@@ -27,8 +28,9 @@ import {
 } from "../../domains/skills/agent/skillRuntime";
 import { equipAgentFileAccess } from "../../domains/workspace/file-access/agentFileAccess";
 import { equipAgentScratchDir } from "../../domains/workspace/scratch";
+import { resolveContextLimits } from "../../features/unified/contextControl";
 import type { ConversationAgentProps } from "../../features/unified/conversationRun";
-import { UnifiedAgent } from "../../features/unified/UnifiedAgent";
+import { previewUnifiedContext, UnifiedAgent } from "../../features/unified/UnifiedAgent";
 import { env } from "../../shared/configuration/env";
 import { countConversationTurns } from "../../shared/conversation/compactionMessages";
 import { getWorkspaceRoot } from "../../shared/fs-policy/workspace-context";
@@ -100,6 +102,7 @@ export interface MainCliAgentProps extends EvilJellyBindings {
   sessionAppVersion?: string;
   /** Cumulative usage carried back from a resumed session, used as the /status base. */
   seedBudget?: SessionBudget;
+  seedRecentUsage?: RecentUsage;
   /** Resume-validated association between seedContext and the latest provider prompt count. */
   seedContextTokenAnchor?: SessionContextTokenAnchor;
   /** Session-level MCP authorization state recovered from its V3 projection. */
@@ -226,7 +229,65 @@ async function runInterruptibleConversationOperation<T>(
   }
 }
 
+async function initializeStatus({ host, props, session }: RouterRuntime): Promise<void> {
+  const status = host.status;
+  if (!status?.reset(props.traceId, props.seedRecentUsage)) return;
+  const seed = session.contextTokenAnchor();
+  const observe: typeof status.context = ({ messages: prefix, tools }) => {
+    const messages = [...prefix, ...session.history];
+    status.context({
+      messages,
+      tools,
+      anchor: seed
+        ? {
+            promptTokens: seed.promptTokens,
+            messages: messages.slice(0, prefix.length + seed.messageCount),
+          }
+        : undefined,
+    });
+  };
+  try {
+    await previewUnifiedContext({ sessionId: props.sessionId, observe });
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    // A failed preview must not prevent the user from entering commands.
+    if (session.history.length) observe({ messages: [] });
+  }
+}
+
+function publishStatus(runtime: RouterRuntime, open = false): void {
+  const { host, session, props } = runtime;
+  if (!host.status) return;
+  const skills = runtime.skillSnapshot?.catalog.size ?? 0;
+  const { selectedServerIds, toolGrants } = session.mcpState();
+  const servers = props.mcpSessionControl?.status(selectedServerIds);
+  host.status.update(
+    {
+      sessionId: props.sessionId ?? "(ephemeral)",
+      workspace: getWorkspaceRoot(),
+      turns: countConversationTurns(session.history),
+      budget: session.currentBudget(),
+      ...resolveContextLimits(),
+      skills,
+      memories: runtime.memoryRuntime?.epoch.entries.length ?? 0,
+
+      mcp: servers && {
+        configured: servers.length,
+        ready: servers.filter((server) => server.connection === "ready").length,
+        routable: servers.filter((server) => server.routable).length,
+      },
+      servers: selectedServerIds,
+      grants: toolGrants.length,
+    },
+    open,
+  );
+}
+
 function handleStatus(runtime: RouterRuntime): void {
+  if (runtime.host.status) {
+    publishStatus(runtime, true);
+    return;
+  }
   runtime.host.logSystemEvent(
     formatSessionStatus({
       sessionId: runtime.props.sessionId ?? "(ephemeral)",
@@ -431,11 +492,13 @@ async function runConversationOperation(
     handleMemory: (commandText) => handleMemory(runtime, commandText),
     handleMcp: (commandText) => handleMcp(runtime, commandText),
     handleSchedule: (commandText) => handleSchedule(runtime, commandText),
+    immediateStatus: !!runtime.host.status,
     runAtSafeOutputBoundary: runtime.host.runAtSafeOutputBoundary,
     logFailure: (error) =>
       runtime.host.logSystemEvent(`Background command failed: ${formatPersistenceError(error)}\n`),
   });
   const disposeRunningCommands = setRunningCommandHandler(activeCommands.handle);
+  runtime.host.status?.setTurnActive(true);
   try {
     const result = await operation(conversationTurnRuntime(runtime));
     if (result.status === "completed") {
@@ -444,6 +507,7 @@ async function runConversationOperation(
     }
     applyTurnResult(runtime, result);
   } finally {
+    runtime.host.status?.setTurnActive(false);
     activeCommands.dispose();
     disposeRunningCommands();
   }
@@ -525,6 +589,8 @@ export const MainCliAgent = createAgent<MainCliAgentProps, void>({
     };
 
     try {
+      await initializeStatus(runtime);
+      publishStatus(runtime);
       host.setAvailableMemories?.(
         memoryRuntime?.epoch.entries.map((entry) => ({
           id: entry.id,

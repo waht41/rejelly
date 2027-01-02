@@ -10,6 +10,7 @@ import {
   projectFrozenUserInputSummary,
 } from "../../../shared/model/prompt/frozenUserInput";
 import { SESSION_BLOB_SCHEME, sessionBlobRefSchema } from "../../../shared/session/blobContract";
+import { addCall, type RecentUsage } from "../../../shared/session/recentUsage";
 import {
   type TranscriptImage,
   type TranscriptItem,
@@ -544,6 +545,22 @@ export function buildLegacyTranscript(
     });
   });
   return tailTranscript(items, options.tailTurns);
+}
+
+/** Maintenance calls may be more recent than the last user turn. Never infer either from totals. */
+export function buildRecentUsage(replay: PreparedSessionReplay): RecentUsage | undefined {
+  const recent: RecentUsage = {};
+  let turnId: string | undefined;
+  for (let i = replay.events.length - 1; i >= 0; i--) {
+    const event = replay.events[i];
+    if (event?.type !== "model_call_completed" || !event.usage) continue;
+    const call = { ...event.usage, costs: event.costs ?? {}, callCount: 1 };
+    recent.last ??= call;
+    if (!event.turnId) continue;
+    turnId ??= event.turnId;
+    if (event.turnId === turnId) recent.turn = addCall(recent.turn, call);
+  }
+  return recent.last ? recent : undefined;
 }
 
 export function buildLatestBudget(replay: PreparedSessionReplay): SessionBudgetData | undefined {

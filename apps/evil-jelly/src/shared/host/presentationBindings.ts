@@ -1,4 +1,6 @@
+import type { Message, ToolDefinition, UsageStats } from "@rejelly/core";
 import type { UserInputAttachmentDisplay } from "../model/prompt/frozenUserInput";
+import type { RecentUsage, StatusUsage } from "../session/recentUsage";
 import type { TranscriptItem, TranscriptTurnUpdate } from "../session/transcript";
 import type {
   ToolCallHandle,
@@ -56,6 +58,28 @@ export interface ActiveSchedulePresentation {
   readonly nextRunTime: string;
 }
 
+export interface ContextUpdate {
+  messages: readonly Message[];
+  tools?: readonly ToolDefinition[];
+  anchor?: { promptTokens: number; messages: readonly Message[] };
+  compactedFrom?: number;
+}
+
+export interface SessionStatusPresentation {
+  sessionId: string;
+  workspace: string;
+  turns: number;
+  budget: StatusUsage;
+  contextWindow: number;
+  thresholdTokens: number;
+  skills: number;
+  memories: number;
+
+  mcp?: { configured: number; ready: number; routable: number };
+  servers: readonly string[];
+  grants: number;
+}
+
 /** Complete host-facing presentation port for a conversation, including its tool activity. */
 export interface ConversationPresentationBindings {
   /** Stream assistant text for the current turn into the transient surface. */
@@ -64,6 +88,13 @@ export interface ConversationPresentationBindings {
   logUserMessage: (message: string, presentation?: UserMessagePresentation) => void;
   logAssistantMessage: (message: string) => void;
   logSystemEvent: (message: string) => void;
+  status?: {
+    update: (session: SessionStatusPresentation, open?: boolean) => void;
+    context: (update: ContextUpdate) => void;
+    usage: (delta: UsageStats, budget: StatusUsage) => void;
+    setTurnActive: (active: boolean) => void;
+    reset: (traceId?: string, recent?: RecentUsage) => boolean;
+  };
   logToolRound?: (calls: number) => void;
   logToolStart?: (start: ToolObservationStart) => ToolCallHandle;
   appendToolOutput?: (toolCallId: string, chunk: string) => void;

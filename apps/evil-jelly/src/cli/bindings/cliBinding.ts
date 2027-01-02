@@ -20,6 +20,10 @@ import {
   resetAnswerTranscriptSession,
   useAnswerTranscriptStore,
 } from "../conversation-display/answer-transcript/viewStore";
+import {
+  createStatusBindings,
+  useSessionStatus,
+} from "../conversation-display/session-summary/statusStore";
 import { resetToolTranscriptViewSession } from "../conversation-display/tool-transcript/viewStore";
 import {
   resetOutputSession,
@@ -70,6 +74,7 @@ function resetCliBindingSession(): void {
   resetComposerSession();
   resetComposerProfiler();
   resetOutputSession();
+  useSessionStatus.setState(useSessionStatus.getInitialState(), true);
   resetModeSession();
   resetToolTranscriptViewSession();
   resetAnswerTranscriptSession();
@@ -275,6 +280,7 @@ function createPromptBindings(options: {
 export interface CreateCliHostBindingsOptions {
   /** CLI package version supplied by the composition root. */
   version: string;
+  envFile?: string;
   /** Passed to createInkGetInput when set (first line without prompting). */
   seedInput?: string;
   /** When true, logs review endpoint (matches CLI `--review` only, not env-only enable). */
@@ -312,6 +318,11 @@ export function createCliHostBindings(options: CreateCliHostBindingsOptions): {
   startupTimeline.mark("cli_shell_ready");
   const bell = createTerminalBell();
   const outputBindings = createOutputBindings(bell);
+  outputBindings.status = createStatusBindings({
+    version,
+    profile: options.envFile ?? "default",
+    review: !!reviewCliFlag || env.REJELLY_ENABLE_REVIEW,
+  });
   const reportInputReady = () => {
     const startupReport = startupTimeline.finish("input_ready");
     if (startupReport) {

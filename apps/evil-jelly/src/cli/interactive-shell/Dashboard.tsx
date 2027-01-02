@@ -24,6 +24,8 @@ import { StaticHistory } from "../conversation-display/history/StaticHistory";
 import { RunningToolList } from "../conversation-display/running-tools/RunningToolList";
 import { RuntimeStatusLine } from "../conversation-display/runtime-status/RuntimeStatusLine";
 import { isRuntimeActive } from "../conversation-display/runtime-status/state";
+import { StatusOverlay } from "../conversation-display/session-summary/StatusOverlay";
+import { useSessionStatus } from "../conversation-display/session-summary/statusStore";
 import { ToolTranscriptOverlay } from "../conversation-display/tool-transcript/ToolTranscriptOverlay";
 import { useToolTranscriptViewStore } from "../conversation-display/tool-transcript/viewStore";
 import { useOutputStore } from "../conversation-display/useOutputStore";
@@ -99,6 +101,9 @@ function ActiveScheduleStrip({
 function ModeBadge({ scheduleCount }: { scheduleCount: number }) {
   const mode = useModeStore((s) => s.mode);
   const meta = MODE_META[mode];
+  const used = useSessionStatus((s) => s.context?.used);
+  const threshold = useSessionStatus((s) => s.session?.thresholdTokens);
+  const pressure = used !== undefined && threshold ? used / threshold : 0;
   const scheduleHint =
     scheduleCount > 0
       ? ` · ${scheduleCount} schedule${scheduleCount === 1 ? "" : "s"} · /schedule`
@@ -108,6 +113,12 @@ function ModeBadge({ scheduleCount }: { scheduleCount: number }) {
       <Text color={meta.color} bold>
         ● {meta.label}
       </Text>
+      {used === undefined ? null : (
+        <Text
+          dimColor={pressure < 0.8}
+          color={pressure >= 1 ? "red" : pressure >= 0.8 ? "yellow" : undefined}
+        >{` Context ~${used.toLocaleString("en-US")} ·`}</Text>
+      )}
       <Text dimColor>
         {" "}
         {meta.hint} · shift+tab or /mode{scheduleHint}
@@ -176,7 +187,9 @@ export function Dashboard({ onCtrlCAbort, clearInk }: DashboardProps) {
   const transcriptOpen = transcriptRequested && decision.type === "idle";
   const answerRequested = useAnswerTranscriptStore((state) => state.open);
   const answerOpen = answerRequested && !transcriptOpen && decision.type === "idle";
-  const overlayOpen = transcriptOpen || answerOpen;
+  const statusRequested = useSessionStatus((s) => s.open);
+  const statusOpen = statusRequested && !transcriptOpen && !answerOpen && decision.type === "idle";
+  const overlayOpen = transcriptOpen || answerOpen || statusOpen;
   const { setAlternateScreen } = useApp();
   // Switch before Ink's resetAfterCommit paints the new tree. A layout/effect switch
   // would first paint the reader into primary scrollback (or the prompt into alt).
@@ -248,6 +261,7 @@ export function Dashboard({ onCtrlCAbort, clearInk }: DashboardProps) {
   // Decisions take priority over readers; otherwise an approval can become invisible.
   useEffect(() => {
     if (decision.type !== "idle") {
+      useSessionStatus.setState({ open: false });
       useAnswerTranscriptStore.getState().closeTranscript();
       useToolTranscriptViewStore.getState().closeTranscript();
     }
@@ -271,6 +285,9 @@ export function Dashboard({ onCtrlCAbort, clearInk }: DashboardProps) {
         paused={overlayOpen}
       />
 
+      {statusOpen ? (
+        <StatusOverlay approvalMode={MODE_META[useModeStore.getState().mode].label} />
+      ) : null}
       {transcriptOpen ? <ToolTranscriptOverlay /> : null}
       {answerOpen ? <AnswerTranscriptOverlay copyText={copyTextToClipboard} /> : null}
       <Box

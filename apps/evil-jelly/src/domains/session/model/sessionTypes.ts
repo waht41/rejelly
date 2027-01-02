@@ -1,5 +1,6 @@
 import type { Message } from "@rejelly/core";
 import type { SessionMcpState } from "../../../shared/model/mcp/sessionMcpState";
+import type { RecentUsage } from "../../../shared/session/recentUsage";
 import type { TranscriptItem } from "../../../shared/session/transcript";
 import type { LegacySessionMeta, SessionBudgetData } from "./sessionEvents";
 
@@ -42,6 +43,7 @@ export interface SessionRecord {
   messages: Message[];
   /** Validated provider-token anchor for a prefix of `messages`, when replay can prove one. */
   contextTokenAnchor?: SessionContextTokenAnchor;
+  recentUsage?: RecentUsage;
   /** Prepared display projection. V1 callers may still build this lazily from messages. */
   transcript?: TranscriptItem[];
   /** Canonical Session MCP projection; V1/V2 sources project an empty state. */
