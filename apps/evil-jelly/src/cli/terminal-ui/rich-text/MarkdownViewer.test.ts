@@ -138,8 +138,8 @@ describe("parseMarkdownBlocks", () => {
           depth: 0,
           marker: 2,
           text: "Includes:",
-          codeBlocks: [{ language: "text", lines: ["first", "second"] }],
         },
+        { type: "code", language: "text", lines: ["first", "second"] },
       ],
     });
   });
@@ -429,6 +429,29 @@ describe("inline emphasis from the block AST", () => {
     );
 
     expect(stripAnsi(output).split("\n")).toEqual([" │ first", " │ line", " │", " │ │ nested"]);
+  });
+
+  it("keeps a loose list item's quote between its introduction and follow-up", () => {
+    const text = [
+      "- **A 组**：与当前决策无关。",
+      "- **B 组**：其中明确提到：",
+      "  > 实验本身也消耗**有限的预算**。",
+      "  补充说明。",
+      "随后，两组都进行了相同的讨论。",
+    ].join("\n\n");
+
+    for (const viewer of [MarkdownViewer, StreamMarkdownViewer]) {
+      const output = renderToString(createElement(viewer, { text, columns: 100 }), {
+        columns: 100,
+      });
+      expect(stripAnsi(output).split("\n").filter(Boolean)).toEqual([
+        "- A 组：与当前决策无关。",
+        "- B 组：其中明确提到：",
+        "  │ 实验本身也消耗有限的预算。",
+        "  补充说明。",
+        "随后，两组都进行了相同的讨论。",
+      ]);
+    }
   });
 
   it("accounts for nested quote gutters while wrapping", () => {

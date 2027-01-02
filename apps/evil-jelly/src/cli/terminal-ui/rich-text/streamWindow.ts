@@ -51,6 +51,23 @@ export function measureWrappedRows(
   return Math.max(1, wrapped.split("\n").length);
 }
 
+function measureQuoteRows(lines: { text: string; depth: number }[], columns: number): number {
+  return lines.reduce((total, line) => {
+    const width = columns - line.depth * QUOTE_LEVEL_CHROME_COLUMNS;
+    return total + Math.max(1, measureWrappedRows(line.text, width));
+  }, 0);
+}
+
+function measureCodeRows(lines: string[], columns: number): number {
+  return Math.max(
+    1,
+    lines.reduce(
+      (total, line) => total + Math.max(1, measureWrappedRows(line, columns, { wordWrap: false })),
+      0,
+    ),
+  );
+}
+
 function measureMarkdownStableRows(markdown: string, columns: number): number {
   const blocks = parseMarkdownBlocks(markdown);
   let rows = 0;
@@ -80,21 +97,13 @@ function measureMarkdownStableRows(markdown: string, columns: number): number {
         block.items.reduce((total, item) => {
           const chrome = markdownListItemIndent(item) + markdownListItemPrefix(item).length;
           const itemColumns = Math.max(1, columns - chrome);
-          const codeRows = item.codeBlocks.reduce(
-            (sum, code) =>
-              sum +
-              1 + // Each nested code block has a top margin in the renderer.
-              Math.max(
-                1,
-                code.lines.reduce(
-                  (count, line) =>
-                    count + Math.max(1, measureWrappedRows(line, itemColumns, { wordWrap: false })),
-                  0,
-                ),
-              ),
-            0,
-          );
-          return total + Math.max(1, measureWrappedRows(item.text, itemColumns)) + codeRows;
+          if (item.type === "quote") {
+            return total + measureQuoteRows(item.lines, itemColumns);
+          }
+          if (item.type === "code") {
+            return total + 1 + measureCodeRows(item.lines, itemColumns);
+          }
+          return total + Math.max(1, measureWrappedRows(item.text, itemColumns));
         }, 0);
       continue;
     }
@@ -129,27 +138,11 @@ function measureMarkdownStableRows(markdown: string, columns: number): number {
       continue;
     }
     if (block.type === "quote") {
-      rows +=
-        marginTop +
-        block.lines.reduce((total, line) => {
-          const quoteColumns = Math.max(
-            1,
-            columns - QUOTE_OUTER_PADDING_COLUMNS - line.depth * QUOTE_LEVEL_CHROME_COLUMNS,
-          );
-          return total + Math.max(1, measureWrappedRows(line.text, quoteColumns));
-        }, 0);
+      rows += marginTop + measureQuoteRows(block.lines, columns - QUOTE_OUTER_PADDING_COLUMNS);
       continue;
     }
     if (block.type === "code") {
-      const codeRows =
-        block.lines.length > 0
-          ? block.lines.reduce(
-              (total, line) =>
-                total + Math.max(1, measureWrappedRows(line, columns, { wordWrap: false })),
-              0,
-            )
-          : 1;
-      rows += marginTop + codeRows;
+      rows += marginTop + measureCodeRows(block.lines, columns);
       continue;
     }
     // The renderer's rule is forty ASCII cells and wraps in narrow terminals.

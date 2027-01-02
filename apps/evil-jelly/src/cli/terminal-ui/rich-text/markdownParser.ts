@@ -15,7 +15,7 @@ type MarkdownRoot = ReturnType<typeof markdownProcessor.parse>;
 type RootContent = MarkdownRoot["children"][number];
 type Blockquote = Extract<RootContent, { type: "blockquote" }>;
 type List = Extract<RootContent, { type: "list" }>;
-type ListItem = List["children"][number];
+
 type Table = Extract<RootContent, { type: "table" }>;
 export type MarkdownPhrasingContent = Extract<
   RootContent,
@@ -33,13 +33,16 @@ export type MarkdownInline = {
   nodes: MarkdownPhrasingContent[];
 };
 
-export type MarkdownListItem = MarkdownInline & {
-  depth: number;
-  marker: number | null;
-  codeBlocks: Array<{ language?: string; lines: string[] }>;
-};
+export type MarkdownListItem = { depth: number; marker: number | null } & (
+  | (MarkdownInline & { type: "item" | "paragraph" })
+  | MarkdownQuote
+  | MarkdownCode
+);
 
 export type MarkdownTableCell = MarkdownInline;
+
+type MarkdownQuote = { type: "quote"; lines: MarkdownQuoteLine[] };
+type MarkdownCode = { type: "code"; language?: string; lines: string[] };
 
 type MarkdownQuoteLine = MarkdownInline & {
   depth: number;
@@ -57,8 +60,8 @@ export type MarkdownBlock =
       rows: string[][];
       rowCells: MarkdownTableCell[][];
     }
-  | { type: "quote"; lines: MarkdownQuoteLine[] }
-  | { type: "code"; language?: string; lines: string[] }
+  | MarkdownQuote
+  | MarkdownCode
   | { type: "rule" };
 
 function nodeSource(markdown: string, node: RootContent): string {
@@ -72,41 +75,42 @@ function textNode(value: string): MarkdownPhrasingContent {
   return { type: "text", value };
 }
 
-function listItemNodes(item: ListItem): MarkdownPhrasingContent[] {
-  const paragraphs = item.children
-    .filter((child) => child.type === "paragraph")
-    .map((paragraph) => paragraph.children);
-  const nodes = paragraphs.flatMap((children, index) =>
-    index === 0 ? children : [textNode(" "), ...children],
-  );
-  return typeof item.checked === "boolean"
-    ? [textNode(`[${item.checked ? "x" : " "}] `), ...nodes]
-    : nodes;
-}
-
 function flattenList(list: List, depth = 0): MarkdownListItem[] {
   const items: MarkdownListItem[] = [];
   let marker = list.start ?? 1;
 
   for (const item of list.children) {
-    const nodes = listItemNodes(item);
-    items.push({
-      depth,
-      marker: list.ordered ? marker : null,
-      text: phrasingText(nodes),
-      nodes,
-      codeBlocks: item.children
-        .filter((child) => child.type === "code")
-        .map((child) => ({
-          language: child.lang ?? undefined,
-          lines: child.value.split("\n"),
-        })),
-    });
-    marker++;
+    const position = { depth, marker: list.ordered ? marker++ : null };
+    const first = item.children[0];
+    const nodes: MarkdownPhrasingContent[] = [];
+    if (typeof item.checked === "boolean") {
+      nodes.push(textNode(`[${item.checked ? "x" : " "}] `));
+    }
+    if (first?.type === "paragraph") {
+      nodes.push(...first.children);
+    }
+    items.push({ ...position, type: "item", text: phrasingText(nodes), nodes });
 
+    // Keep continuations in source order, including paragraphs after a quote or sublist.
     for (const child of item.children) {
       if (child.type === "list") {
         items.push(...flattenList(child, depth + 1));
+      } else if (child.type === "blockquote") {
+        items.push({ ...position, type: "quote", lines: blockquoteLines(child) });
+      } else if (child.type === "code") {
+        items.push({
+          ...position,
+          type: "code",
+          language: child.lang ?? undefined,
+          lines: child.value.split("\n"),
+        });
+      } else if (child.type === "paragraph" && child !== first) {
+        items.push({
+          ...position,
+          type: "paragraph",
+          text: phrasingText(child.children),
+          nodes: child.children,
+        });
       }
     }
   }
@@ -172,7 +176,20 @@ function blockquoteLines(quote: Blockquote, depth = 1): MarkdownQuoteLine[] {
       for (const item of flattenList(child)) {
         const indent = "  ".repeat(item.depth);
         const marker = item.marker === null ? "- " : `${item.marker}. `;
-        lines.push(quoteLine([textNode(`${indent}${marker}`), ...item.nodes], depth));
+        if (item.type === "quote") {
+          for (const line of item.lines) {
+            lines.push({ ...line, depth: depth + line.depth });
+          }
+        } else if (item.type === "code") {
+          for (const line of item.lines) {
+            lines.push(
+              quoteLine([textNode(`${indent}${" ".repeat(marker.length)}${line}`)], depth),
+            );
+          }
+        } else {
+          const prefix = item.type === "item" ? marker : " ".repeat(marker.length);
+          lines.push(quoteLine([textNode(`${indent}${prefix}`), ...item.nodes], depth));
+        }
       }
     } else if (child.type === "code") {
       const fence = `\`\`\`${child.lang ?? ""}`;
@@ -211,7 +228,7 @@ function convertBlock(markdown: string, node: RootContent): MarkdownBlock | null
   }
   if (node.type === "list") {
     const items = flattenList(node);
-    if (items.every((item) => item.text.length === 0 && item.codeBlocks.length === 0)) {
+    if (items.every((item) => item.type === "item" && item.text.length === 0)) {
       return literalParagraph(nodeSource(markdown, node).trim());
     }
     return { type: "list", ordered: Boolean(node.ordered), items };
