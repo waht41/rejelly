@@ -62,7 +62,7 @@ export function buildAutoCompactionConfig(
   memoryRuntime?: SessionMemoryRuntime,
 ): PromptChatCompactionConfig {
   // Real model window: the hard ceiling the summarization request is proactively trimmed to fit.
-  const contextWindow = env.OPENAI_CONTEXT_WINDOW ?? DEFAULT_OPENAI_CONTEXT_WINDOW_TOKENS;
+  const { contextWindow, thresholdTokens } = resolveContextLimits();
   const isLowContextWindow = contextWindow < LOW_OPENAI_CONTEXT_WINDOW_TOKENS;
   if (isLowContextWindow && !warnedLowContextWindow) {
     warnedLowContextWindow = true;
@@ -71,13 +71,7 @@ export function buildAutoCompactionConfig(
         `${LOW_OPENAI_CONTEXT_WINDOW_TOKENS}; compaction retains less user context and may be less reliable.`,
     );
   }
-  // Auto-compact trigger budget — kept SEPARATE from the window above (Codex's two-number design).
-  // Override via OPENAI_AUTO_COMPACT_TOKENS (absolute, wins) or OPENAI_AUTO_COMPACT_RATIO
-  // (fraction of the window) to force early compaction (e.g. in testing) without dragging the
-  // trim ceiling down with it, which would stub the outputs the summary needs.
-  const thresholdTokens =
-    env.OPENAI_AUTO_COMPACT_TOKENS ??
-    Math.floor(contextWindow * (env.OPENAI_AUTO_COMPACT_RATIO ?? AUTO_COMPACT_THRESHOLD_RATIO));
+
   const keepRecentUserTokens = Math.min(
     AUTO_COMPACT_KEEP_RECENT_USER_TOKEN_CEILING,
     isLowContextWindow
@@ -117,4 +111,12 @@ export function buildAutoCompactionConfig(
       );
     },
   };
+}
+
+export function resolveContextLimits() {
+  const contextWindow = env.OPENAI_CONTEXT_WINDOW ?? DEFAULT_OPENAI_CONTEXT_WINDOW_TOKENS;
+  const thresholdTokens =
+    env.OPENAI_AUTO_COMPACT_TOKENS ??
+    Math.floor(contextWindow * (env.OPENAI_AUTO_COMPACT_RATIO ?? AUTO_COMPACT_THRESHOLD_RATIO));
+  return { contextWindow, thresholdTokens };
 }

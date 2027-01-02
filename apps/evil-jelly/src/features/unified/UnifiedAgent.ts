@@ -17,6 +17,7 @@ import {
   isToolLoopExceededError,
   type ToolDefinition,
 } from "@rejelly/core";
+import { createAgentPolicy } from "@rejelly/core/policy";
 import { equipMcpCatalog } from "../../domains/mcp/agent/equipMcpCatalog";
 import {
   MCP_CALL_TOOL_NAME,
@@ -50,6 +51,7 @@ import {
   createEditFileTool,
 } from "../../domains/workspace/write/WriteTools";
 import { getBinding } from "../../shared/host/context";
+import type { ContextUpdate } from "../../shared/host/presentationBindings";
 import { recordAppliedToolDiff } from "../../shared/tool-observation/invocationContext";
 import { ToolOutcomeCollector } from "../../shared/tool-observation/messageOutcome";
 import { evilJellyToolLoggerMiddleware } from "../../shared/tool-observation/middleware";
@@ -99,7 +101,34 @@ function equipPromptTokenUsageReader(): PromptTokenUsageReader {
   return { read: () => latest };
 }
 
-async function useUnifiedTools(props: ConversationAgentProps): Promise<void> {
+type ContextProps = Pick<ConversationAgentProps, "sessionId" | "turnId" | "replySurface">;
+
+async function equipUnifiedContext(props: ContextProps): Promise<void> {
+  await useUnifiedTools(props);
+  await useUnifiedPrompts(props);
+  equipMcpCatalog();
+  equipSkillKit();
+}
+
+// Inspect the equipped prefix in an isolated draft. Never execute a model turn or acquire
+// MCP routes: the gateway schemas are identical for every dispatch binding.
+type PreviewProps = ContextProps & { observe: (prefix: ContextUpdate) => void };
+const inspectPrefix = createAgentPolicy({
+  policyId: "evil-jelly-context-preview",
+  handler: async (ctx, observe: PreviewProps["observe"]) => {
+    observe({ messages: ctx.messages, tools: await toolsForMcpDispatch(ctx.tools, undefined) });
+  },
+});
+
+export const previewUnifiedContext = createAgent<PreviewProps, void>({
+  id: "evil_jelly_context_preview",
+  handler: async (props) => {
+    await equipUnifiedContext(props);
+    await inspectPrefix(props.observe);
+  },
+});
+
+async function useUnifiedTools(props: ContextProps): Promise<void> {
   const { confirmTool, requestMemoryConfirmation } = getBinding();
   const memoryRuntime = expectResource<SessionMemoryRuntime>(MEMORY_RUNTIME_PROVIDER_KEY, {
     optional: true,
@@ -164,7 +193,7 @@ async function toolsForMcpDispatch(
   return [...withoutGateways, ...gatewayTools] as unknown as ToolDefinition[];
 }
 
-async function useUnifiedPrompts(props: ConversationAgentProps): Promise<void> {
+async function useUnifiedPrompts(props: ContextProps): Promise<void> {
   const memoryRuntime = expectResource<SessionMemoryRuntime>(MEMORY_RUNTIME_PROVIDER_KEY, {
     optional: true,
   });
@@ -209,7 +238,10 @@ async function runManualCompression(
     );
     const compactHistory = await promptCompactHistory({
       message: history,
-      compaction: buildAutoCompactionConfig(memoryRuntime),
+      compaction: {
+        ...buildAutoCompactionConfig(memoryRuntime),
+        onContext: getBinding().status?.context,
+      },
       signal: props.operationSignal,
     });
     return compactHistory
@@ -260,10 +292,7 @@ export const UnifiedAgent = createAgent<ConversationAgentProps, ConversationAgen
         }
       },
     });
-    await useUnifiedTools(props);
-    await useUnifiedPrompts(props);
-    equipMcpCatalog();
-    equipSkillKit();
+    await equipUnifiedContext(props);
     useStandardStreaming({
       textMode: "plain",
       onOutputStarted: () => props.onTurnProgress?.("assistant_output_started"),
@@ -283,7 +312,10 @@ export const UnifiedAgent = createAgent<ConversationAgentProps, ConversationAgen
         message: messages,
         pendingUserMessages: props.pendingUserMessages,
         toolsForDispatch: (baseTools) => toolsForMcpDispatch(baseTools, props.mcpBindingFactory),
-        compaction: buildAutoCompactionConfig(memoryRuntime),
+        compaction: {
+          ...buildAutoCompactionConfig(memoryRuntime),
+          onContext: getBinding().status?.context,
+        },
         initialTokenAnchor: props.initialTokenAnchor,
         promptTokenUsage,
         sessionRecorder: props.sessionRecorder,

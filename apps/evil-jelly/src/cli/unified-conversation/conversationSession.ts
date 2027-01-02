@@ -149,6 +149,11 @@ export function equipConversationSession(
   let liveContextTokenAnchor = storedContextTokenAnchor ?? undefined;
   let liveRecoveryState = storedRecoveryState ? restoreRecovery(storedRecoveryState) : undefined;
 
+  const currentBudget = () =>
+    combineSessionBudget(seed.seedBudget, liveRunAggregate, {
+      contextTokens: liveContextTokens,
+      cacheReadTokens: liveCacheTokens,
+    });
   equipBudget({
     onUpdate: ({ delta, aggregate }) => {
       liveRunAggregate = aggregate;
@@ -158,6 +163,7 @@ export function equipConversationSession(
         liveCacheTokens = delta.details?.cacheReadTokens ?? 0;
         setLastCacheTokens(liveCacheTokens);
       }
+      host.status?.usage(delta, currentBudget());
     },
   });
 
@@ -172,11 +178,7 @@ export function equipConversationSession(
     get history() {
       return liveHistory;
     },
-    currentBudget: () =>
-      combineSessionBudget(seed.seedBudget, liveRunAggregate, {
-        contextTokens: liveContextTokens,
-        cacheReadTokens: liveCacheTokens,
-      }),
+    currentBudget,
     appendTurn: (userMessage, reply, delta) => {
       const assistantDelta =
         delta && delta.length > 0 ? delta : [{ role: "assistant" as const, content: reply }];

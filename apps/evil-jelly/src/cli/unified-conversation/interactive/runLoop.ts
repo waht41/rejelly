@@ -198,6 +198,7 @@ export async function runInteractiveLoop(params: RunInteractiveLoopParams): Prom
           sessionStartMode: state.sessionStartMode,
           seedContext: state.resumeSeed?.activeContext,
           seedBudget: state.resumeSeed?.budget,
+          seedRecentUsage: state.resumeSeed?.recentUsage,
           seedContextTokenAnchor:
             state.resumeSeed?.contextTokenAnchor &&
             state.resumeSeed.contextTokenAnchor.modelId === model.id &&

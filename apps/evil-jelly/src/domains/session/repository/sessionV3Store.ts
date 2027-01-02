@@ -13,6 +13,7 @@ import type { SessionMeta, SessionRecord } from "../model/sessionTypes";
 import {
   buildContextTokenAnchor,
   buildLatestRecoveryCandidate,
+  buildRecentUsage,
   buildStoredActiveContext,
   buildTranscript,
 } from "../projection/sessionHistoryProjection";
@@ -101,6 +102,7 @@ export async function readV3Session(
     const fileStat = await fs.promises.stat(resolveV3SessionPath(workspaceRoot, sessionId, routed));
     const summary = projectSessionSummary(stored.meta, replay, { mtimeMs: fileStat.mtimeMs });
     const contextTokenAnchor = buildContextTokenAnchor(replay);
+    const recentUsage = buildRecentUsage(replay);
     const recovery = buildLatestRecoveryCandidate(replay);
     const warnings = stored.events.some(
       (event) =>
@@ -118,6 +120,7 @@ export async function readV3Session(
         meta: sessionMetaFromSummary(summary),
         messages: buildStoredActiveContext(replay),
         ...(contextTokenAnchor ? { contextTokenAnchor } : {}),
+        ...(recentUsage ? { recentUsage } : {}),
         transcript: buildTranscript(replay),
         mcp: projectSessionMcpState(replay),
         ...(recovery ? { recovery } : {}),

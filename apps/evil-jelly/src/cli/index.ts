@@ -177,6 +177,7 @@ async function main() {
               version: getCliVersion(),
               seedInput: args.startup.seedInput,
               reviewCliFlag: args.review,
+              envFile: args.envFile,
               runControl,
             }),
             runControl,

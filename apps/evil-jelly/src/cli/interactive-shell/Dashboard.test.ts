@@ -12,6 +12,10 @@ import {
   resetAnswerTranscriptSession,
   useAnswerTranscriptStore,
 } from "../conversation-display/answer-transcript/viewStore";
+import {
+  createStatusBindings,
+  useSessionStatus,
+} from "../conversation-display/session-summary/statusStore";
 import { resetToolTranscriptViewSession } from "../conversation-display/tool-transcript/viewStore";
 import { resetOutputSession, useOutputStore } from "../conversation-display/useOutputStore";
 import {
@@ -844,6 +848,91 @@ it("keeps the draft, attachments, and Static instance while reader keys own inpu
 const enterAlternateScreen = "\u001b[?1049h";
 const exitAlternateScreen = "\u001b[?1049l";
 const repaintAlternateScreen = "\u001b[1;1H\u001b[J";
+
+it("keeps the live context count on the primary screen and status details in the reader", async () => {
+  const status = createStatusBindings({ version: "test", profile: "test", review: false });
+  status.reset("one");
+  try {
+    mountDashboard(true);
+    status.context({ messages: [], anchor: { promptTokens: 12345, messages: [] } });
+    await vi.waitFor(() => expect(output).toContain("Context ~12,345"));
+    status.update(
+      {
+        sessionId: "one",
+        workspace: "test",
+        turns: 1,
+        budget: {
+          promptTokens: 12345,
+          completionTokens: 0,
+          totalTokens: 12345,
+          callCount: 1,
+          costs: {},
+        },
+        contextWindow: 200000,
+        thresholdTokens: 150000,
+        skills: 0,
+        memories: 0,
+
+        mcp: { configured: 1, ready: 1, routable: 0 },
+        servers: [],
+        grants: 0,
+      },
+      true,
+    );
+    await vi.waitFor(() => expect(output).toContain("8.2% used"));
+    expect(rawOutput.split(enterAlternateScreen)[0]).not.toContain("Session status");
+    stdin.write("\t");
+    await vi.waitFor(() => expect(output).toMatch(/Tool definitions +—/));
+    stdin.write("\r");
+    await vi.waitFor(() => expect(output).toContain("❯ ▸ Base context"));
+    status.context({ messages: [{ role: "tool", tool_call_id: "test", content: "Result" }] });
+    await vi.waitFor(() => expect(output).toContain("▸ Tool results"));
+    stdin.write("\u001b[B");
+    await vi.waitFor(() => expect(output).toContain("❯ ▾ Task context"));
+    stdin.write("\u001b[C");
+    await vi.waitFor(() => expect(output).toMatch(/❯ +▸ Tool results/));
+    stdin.write(" ");
+    await vi.waitFor(() => expect(output).toMatch(/❯ +▾ Tool results/));
+    stdin.write("\u001b[C");
+    await vi.waitFor(() => expect(output).toMatch(/❯ +Other/));
+    const beforeLeft = output.length;
+    stdin.write("\u001b[D");
+    await vi.waitFor(() => expect(output.slice(beforeLeft)).toMatch(/❯ +▾ Tool results/));
+    stdin.write("\u001b[Z");
+    await vi.waitFor(() => expect(output.slice(beforeLeft)).toContain("Session status · Overview"));
+    stdin.write("4");
+    await vi.waitFor(() => {
+      expect(output).toMatch(/Built-in tools +—/);
+      expect(output).toContain("1 configured · 1 ready · 0 routable");
+      expect(output).toMatch(/MCP selected +None/);
+    });
+    stdin.write("2");
+    status.context({ messages: [], anchor: { promptTokens: 153579, messages: [] } });
+    await vi.waitFor(() => expect(output).toContain("102.4% used"));
+    for (const [columns, rows] of [
+      [84, 28],
+      [32, 4],
+      [100, 24],
+    ] as const) {
+      Object.assign(stdout, { columns, rows });
+      stdout.emit("resize");
+      await vi.waitFor(() => {
+        const frame = stripAnsi(rawOutput.split(repaintAlternateScreen).at(-1)!).split("\n");
+        expect(frame).toHaveLength(rows);
+        expect(frame[0]).toContain("Session status");
+        expect(frame.at(-1)).toContain("Esc Close");
+        expect(frame.every((line) => stringWidth(line) <= columns)).toBe(true);
+      });
+    }
+    stdin.write("q");
+    await vi.waitFor(() =>
+      expect(rawOutput.split(exitAlternateScreen)[1]).toContain("Context ~153,579"),
+    );
+    expect(useSessionStatus.getState().open).toBe(false);
+  } finally {
+    status.reset("two");
+  }
+});
 
 it.each([
   ["tools", "\u000f", "Tool Calls"],

@@ -10,6 +10,7 @@ import {
   unwrapPriorUserMessageText,
 } from "../../../shared/conversation/compactionMessages";
 import { fileLocatorAttributes } from "../../../shared/fs-policy/file-locator";
+import type { ContextUpdate } from "../../../shared/host/presentationBindings";
 import {
   estimateMessageContentTokens,
   estimateMessagesTokens,
@@ -40,6 +41,7 @@ export interface CompactionPrefix {
 }
 
 export interface PromptChatCompactionConfig {
+  onContext?: (update: ContextUpdate) => void;
   /** Estimated live-context token count at/above which a compaction round is triggered. */
   thresholdTokens: number;
   /** Instruction handed to the summarization model call (the "checkpoint" prompt). */
@@ -571,5 +573,10 @@ export async function runContextCompaction(
       extra: { rejelly: { kind: COMPACTION_BRIDGE_MESSAGE_KIND } },
     },
   ];
+  config.onContext?.({
+    messages: history,
+    // Keep the last chat dispatch's schemas; ctx.tools lacks dispatch-time MCP gateways.
+    compactedFrom: estimateMessagesTokens(working),
+  });
   return { history, keptUserMessages: keptUsers.length };
 }

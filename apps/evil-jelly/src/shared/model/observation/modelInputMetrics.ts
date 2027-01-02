@@ -54,7 +54,7 @@ function contentChars(content: Message["content"]): number {
   }
 }
 
-function projectToolSchemas(options?: ModelStreamOptions): ToolSchema[] {
+export function projectToolSchemas(options?: ModelStreamOptions): ToolSchema[] {
   return (options?.tools ?? []).map((tool) => {
     let parameters: ToolSchema["parameters"];
     try {

@@ -19,7 +19,7 @@ function formatPercentage(ratio: number): string {
   return `${(Math.max(0, Math.min(1, ratio)) * 100).toFixed(1)}%`;
 }
 
-function formatCosts(costs: Record<string, number>): string {
+export function formatCosts(costs: Record<string, number>): string {
   const entries = Object.entries(costs).filter(([, value]) => value > 0);
   if (entries.length === 0) return "0";
   return entries
